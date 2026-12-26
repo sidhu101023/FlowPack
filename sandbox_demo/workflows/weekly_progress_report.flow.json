@@ -1,0 +1,66 @@
+{
+  "id": "weekly-progress-report",
+  "name": "Weekly Progress Report Generator",
+  "version": "1.0",
+  "author": "TeamFlow",
+  "verified": true,
+  "category": "Reporting",
+  "icon": "file-text",
+  "sizeLabel": "14 KB",
+  "description": "Aggregates synthetic activity logs, commits, and task statuses from team folders into a clean markdown and structured weekly summary.",
+  "whatItDoes": [
+    "Reads synthetic sprint activity JSON and markdown notes across team folders.",
+    "Normalizes tasks into Done, In-Progress, and Blockers sections automatically.",
+    "Generates a formatted weekly_summary.md with Marathi executive bullets.",
+    "Enforces interactive approval before overwriting an existing weekly summary."
+  ],
+  "permissions": {
+    "readPaths": [
+      "~/Demo/Team_Inputs"
+    ],
+    "writePaths": [
+      "~/Demo/Weekly_Reports"
+    ],
+    "deletePaths": [],
+    "blockedLabel": "All directories outside declared paths",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 540,
+  "sourceFile": "weekly_progress_report.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "weekly_summary.md",
+  "stepsTemplate": [
+    {
+      "key": "scan",
+      "title": "Scanning team activity folder",
+      "subtitle": "Reading sprint logs and unexpected /drafts notes"
+    },
+    {
+      "key": "map",
+      "title": "Aggregating Sprint Metrics",
+      "subtitle": "Extracting task counts and milestone progress"
+    },
+    {
+      "key": "rename",
+      "title": "Archiving Processed Inputs",
+      "subtitle": "Copying normalized activity snapshots to output folder"
+    },
+    {
+      "key": "bundle",
+      "title": "Writing Weekly Summary",
+      "subtitle": "Creating weekly_summary.md in output directory"
+    },
+    {
+      "key": "cleanup_guard",
+      "title": "Safety & Cleanup Verification",
+      "subtitle": "Validating post-run archive safety boundaries"
+    },
+    {
+      "key": "report",
+      "title": "Generating Bilingual Digest",
+      "subtitle": "Finalizing English & Marathi status summary"
+    }
+  ]
+}

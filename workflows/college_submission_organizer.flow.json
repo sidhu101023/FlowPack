@@ -1,0 +1,66 @@
+{
+  "id": "college-submission-organizer",
+  "name": "College Submission Organizer",
+  "version": "1.2",
+  "author": "DevCommunity",
+  "verified": true,
+  "category": "Academic / Automation",
+  "icon": "folder",
+  "sizeLabel": "18 KB",
+  "description": "Reads unstructured college documents, classifies them by subject and supported semester evidence, preserves ambiguous files, and builds a verified organized copy with reports.",
+  "whatItDoes": [
+    "Inspects text, Word, spreadsheet, and PowerPoint document content before classifying submissions.",
+    "Organizes files by subject and semester only when document evidence supports the decision.",
+    "Preserves original inputs and avoids overwriting existing output files.",
+    "Generates classification, organization, and duplicate reports, then verifies copied outputs."
+  ],
+  "permissions": {
+    "READ": [
+      "./sandbox_demo/dummy_data/college_unorganized_data"
+    ],
+    "WRITE": [
+      "./sandbox_demo/Result/college_organized_data"
+    ],
+    "ALLOWED_DELETE_PREFIXES": [],
+    "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 720,
+  "sourceFile": "college_submission_organizer.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "organization_report.txt",
+  "stepsTemplate": [
+    {
+      "key": "scan",
+      "title": "Inspecting documents",
+      "subtitle": "Read supported file content and identify duplicates"
+    },
+    {
+      "key": "map",
+      "title": "Planning classification",
+      "subtitle": "Use document evidence for subject and semester"
+    },
+    {
+      "key": "folders",
+      "title": "Preparing destination folders",
+      "subtitle": "Create missing folders only after plan approval"
+    },
+    {
+      "key": "copy",
+      "title": "Copying verified files",
+      "subtitle": "Preserve originals and avoid collisions"
+    },
+    {
+      "key": "reports",
+      "title": "Generating reports",
+      "subtitle": "Write classification and duplicate reports"
+    },
+    {
+      "key": "verify",
+      "title": "Verifying results",
+      "subtitle": "Compare output files with the source dataset"
+    }
+  ]
+}

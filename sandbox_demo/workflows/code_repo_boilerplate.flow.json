@@ -1,0 +1,66 @@
+{
+  "id": "code-repo-boilerplate",
+  "name": "Code Repo Setup & Boilerplate",
+  "version": "2.1",
+  "author": "StackCraft",
+  "verified": true,
+  "category": "Development",
+  "icon": "code",
+  "sizeLabel": "22 KB",
+  "description": "Initializes new project directories, scaffolds lint/config templates, generates standard README, and verifies paths safely.",
+  "whatItDoes": [
+    "Scans project template files and adapts to nested draft directories.",
+    "Scaffolds src/, docs/, and lint configuration inside target output repo.",
+    "Generates standardized README.md with local verification instructions.",
+    "Quarantines any unauthorized delete attempts outside the declared repo path."
+  ],
+  "permissions": {
+    "readPaths": [
+      "~/Demo/Project_Template"
+    ],
+    "writePaths": [
+      "~/Demo/New_Repo"
+    ],
+    "deletePaths": [],
+    "blockedLabel": "All directories outside declared paths",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 900,
+  "sourceFile": "code_repo_boilerplate.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "README.md",
+  "stepsTemplate": [
+    {
+      "key": "scan",
+      "title": "Scanning template sources",
+      "subtitle": "Discovering starter assets and nested drafts"
+    },
+    {
+      "key": "map",
+      "title": "Planning Repo Structure",
+      "subtitle": "Mapping modules, docs, and config files"
+    },
+    {
+      "key": "rename",
+      "title": "Scaffolding Output Repo",
+      "subtitle": "Writing clean project layout inside sandbox"
+    },
+    {
+      "key": "bundle",
+      "title": "Generating Standard README",
+      "subtitle": "Writing README.md with setup instructions"
+    },
+    {
+      "key": "cleanup_guard",
+      "title": "Safety & Cleanup Verification",
+      "subtitle": "Ensuring external files remain untouched"
+    },
+    {
+      "key": "report",
+      "title": "Finalizing Boilerplate Audit",
+      "subtitle": "Compiling EN & Marathi verification log"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+[
+  {
+    "workflowId": "code-repo-setup",
+    "installedAt": "2026-12-25T00:27:08.539Z",
+    "lastRunAt": "2026-12-25T08:27:08.540Z",
+    "status": "installed",
+    "approvedGrants": {
+      "READ": [
+        "./sandbox_demo/messy_inputs"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_repo"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    }
+  },
+  {
+    "workflowId": "college-submission-organizer",
+    "installedAt": "2026-12-24T12:27:08.540Z",
+    "lastRunAt": null,
+    "status": "installed",
+    "approvedGrants": {
+      "READ": [
+        "./sandbox_demo/dummy_data/college_unorganized_data"
+      ],
+      "WRITE": [
+        "./sandbox_demo/Result/college_organized_data"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true,
+      "actionPermissions": {
+        "read": true,
+        "write": true,
+        "create": true,
+        "move": false,
+        "copy": true,
+        "delete": false,
+        "rename": false,
+        "execute_workflow": true,
+        "generate_document": true
+      }
+    }
+  },
+  {
+    "workflowId": "weekly-progress-report",
+    "installedAt": "2026-12-24T00:27:08.540Z",
+    "lastRunAt": "2026-12-25T16:56:33.617Z",
+    "status": "installed",
+    "approvedGrants": {
+      "READ": [
+        "./sandbox_demo/output_submission"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_reports"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    }
+  }
+]

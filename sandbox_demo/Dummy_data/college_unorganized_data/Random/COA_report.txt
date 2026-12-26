@@ -1,0 +1,49 @@
+# Computer Organization and Architecture – Practical Report
+
+**Semester:** Second Semester  
+**Subject:** Computer Organization and Architecture  
+**Report Type:** Academic Subject Report
+
+## 1. Introduction
+Computer Organization and Architecture deals with the internal structure and functional behavior of computer systems.
+
+## 2. Basic Components of a Computer
+1. Input Unit
+2. Output Unit
+3. Central Processing Unit
+4. Memory Unit
+5. Storage Unit
+
+## 3. Central Processing Unit
+The CPU is responsible for processing instructions.
+
+It consists of:
+- Arithmetic Logic Unit (ALU)
+- Control Unit (CU)
+- Registers
+
+## 4. Memory Organization
+Computer memory is divided into different levels.
+
+- Primary Memory
+- Cache Memory
+- Secondary Memory
+
+## 5. Number Systems
+Common number systems:
+- Binary
+- Decimal
+- Octal
+- Hexadecimal
+
+## 6. Important Questions
+1. Explain computer architecture.
+2. Describe the functions of ALU.
+3. Explain memory hierarchy.
+4. What is an instruction cycle?
+5. Differentiate between RAM and ROM.
+
+## 7. Conclusion
+Computer Organization and Architecture explains the working relationship between computer hardware components.
+
+**Department:** Computer Engineering

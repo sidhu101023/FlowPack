@@ -1,0 +1,23 @@
+﻿# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Runtime and temporary files
+temp/
+tmp/
+.cache/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Generated workflow data and local testing outputs

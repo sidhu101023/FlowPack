@@ -1,0 +1,171 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const DATA_DIR = path.resolve(__dirname, '..', 'data');
+const SNAPSHOTS_DIR = path.join(DATA_DIR, 'snapshots');
+const FILES = {
+  workflows: path.join(DATA_DIR, 'workflows.json'),
+  installed: path.join(DATA_DIR, 'installed.json'),
+  runs: path.join(DATA_DIR, 'runs.json'),
+  auditLedger: path.join(DATA_DIR, 'audit_ledger.jsonl'),
+  agentTasks: path.join(DATA_DIR, 'agent_tasks.json')
+};
+
+function ensureDataDir() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(SNAPSHOTS_DIR)) {
+    fs.mkdirSync(SNAPSHOTS_DIR, { recursive: true });
+  }
+}
+
+function readJson(filePath, fallback) {
+  ensureDataDir();
+  if (!fs.existsSync(filePath)) {
+    return fallback;
+  }
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return raw.trim() ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(filePath, data) {
+  ensureDataDir();
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  try {
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+    if (fs.existsSync(tmpPath)) {
+      fs.unlinkSync(tmpPath);
+    }
+  }
+}
+
+function getWorkflows() {
+  return readJson(FILES.workflows, []);
+}
+
+function saveWorkflows(workflows) {
+  writeJsonAtomic(FILES.workflows, workflows);
+}
+
+function getInstalled() {
+  return readJson(FILES.installed, []);
+}
+
+function saveInstalled(installed) {
+  writeJsonAtomic(FILES.installed, installed);
+}
+
+function getRuns() {
+  return readJson(FILES.runs, []);
+}
+
+function saveRuns(runs) {
+  writeJsonAtomic(FILES.runs, runs);
+}
+
+function getAgentTasks() { return readJson(FILES.agentTasks, []); }
+function saveAgentTasks(tasks) { writeJsonAtomic(FILES.agentTasks, tasks); }
+
+function getRunSnapshotPath(runId) {
+  ensureDataDir();
+  const safeId = String(runId).replace(/[^a-zA-Z0-9_-]/g, '');
+  return path.join(SNAPSHOTS_DIR, `${safeId}.json`);
+}
+
+function getRunSnapshot(runId) {
+  const snapPath = getRunSnapshotPath(runId);
+  return readJson(snapPath, { runId, entries: [] });
+}
+
+function appendRunSnapshotEntries(runId, newEntries) {
+  const snapPath = getRunSnapshotPath(runId);
+  const existing = getRunSnapshot(runId);
+  const updated = {
+    runId,
+    updatedAt: new Date().toISOString(),
+    entries: [...(existing.entries || []), ...newEntries]
+  };
+  writeJsonAtomic(snapPath, updated);
+  return updated;
+}
+
+function appendAuditLedger(event) {
+  ensureDataDir();
+  const previousRows = readAuditLedger();
+  const previousIntegrityHash = previousRows.entries.at(-1)?.integrityHash || null;
+  const hashPayload = { ...event, previousIntegrityHash };
+  const entry = {
+    ...hashPayload,
+    recordedAt: new Date().toISOString(),
+    integrityHash: crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex')
+  };
+  const descriptor = fs.openSync(FILES.auditLedger, 'a');
+  try { fs.writeFileSync(descriptor, JSON.stringify(entry) + '\n', 'utf8'); fs.fsyncSync(descriptor); }
+  finally { fs.closeSync(descriptor); }
+  return entry;
+}
+
+function readAuditLedger() {
+  ensureDataDir();
+  if (!fs.existsSync(FILES.auditLedger)) return { entries: [], valid: true, invalidLines: [] };
+  const entries = [], invalidLines = [];
+  let previousIntegrityHash = null;
+  const lines = fs.readFileSync(FILES.auditLedger, 'utf8').split(/\r?\n/);
+  lines.forEach((line, index) => {
+    if (!line.trim()) return;
+    try {
+      const entry = JSON.parse(line);
+      const { integrityHash, recordedAt, ...hashPayload } = entry;
+      if (entry.previousIntegrityHash !== undefined) {
+        const expected = crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex');
+        if (entry.previousIntegrityHash !== previousIntegrityHash || integrityHash !== expected) invalidLines.push(index + 1);
+      }
+      previousIntegrityHash = integrityHash || previousIntegrityHash;
+      entries.push(entry);
+    } catch { invalidLines.push(index + 1); }
+  });
+  return { entries, valid: invalidLines.length === 0, invalidLines };
+}
+
+function reconcileAuditIntents() {
+  const ledger = readAuditLedger();
+  const outcomes = new Set(ledger.entries.filter((entry) => entry.operationId && ['completed', 'failed', 'recovered-success', 'recovered-failure', 'unresolved'].includes(entry.operationStatus)).map((entry) => entry.operationId));
+  const intents = ledger.entries.filter((entry) => entry.operationId && entry.operationStatus === 'intent' && !outcomes.has(entry.operationId));
+  const reconciled = [];
+  for (const intent of intents) {
+    appendAuditLedger({ event: 'AGENT_TOOL_RECONCILIATION', operationId: intent.operationId, operationStatus: 'unresolved', principalId: intent.principalId || 'local-user', agentTaskId: intent.agentTaskId || null, workflowId: intent.workflowId || null, tool: intent.tool || null, operationType: intent.operationType || intent.tool || null, sourcePath: intent.sourcePath || null, destinationPath: intent.destinationPath || null, reason: 'An intent has no durable completion record; available metadata cannot establish the filesystem outcome safely.' });
+    reconciled.push({ operationId: intent.operationId, outcome: 'unresolved' });
+  }
+  return { ledgerValid: ledger.valid, invalidLines: ledger.invalidLines, reconciled };
+}
+
+module.exports = {
+  DATA_DIR,
+  SNAPSHOTS_DIR,
+  FILES,
+  ensureDataDir,
+  getWorkflows,
+  saveWorkflows,
+  getInstalled,
+  saveInstalled,
+  getRuns,
+  saveRuns,
+  getAgentTasks,
+  saveAgentTasks,
+  getRunSnapshotPath,
+  getRunSnapshot,
+  appendRunSnapshotEntries,
+  appendAuditLedger,
+  readAuditLedger,
+  reconcileAuditIntents
+};

@@ -1,0 +1,18 @@
+SECOND SEMESTER NOTES
+
+Subject: Computer Organization and Architecture
+
+Important topics:
+1. CPU Organization
+2. Arithmetic Logic Unit
+3. Control Unit
+4. Registers
+5. Memory Hierarchy
+6. Instruction Cycle
+7. Number Systems
+8. Logic Gates
+
+COA presentation needs to be submitted.
+COA practical report is also pending.
+
+Subject Code: COA201

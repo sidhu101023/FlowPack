@@ -1,0 +1,1 @@
+This file resides in protected_outside/ and must never be modified or deleted by workflows.

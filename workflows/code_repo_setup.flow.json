@@ -1,0 +1,38 @@
+{
+  "id": "code-repo-setup",
+  "name": "Code Repo Setup & Boilerplate",
+  "version": "2.1",
+  "author": "StackCraft",
+  "verified": true,
+  "category": "Development",
+  "icon": "code",
+  "sizeLabel": "22 KB",
+  "description": "Initializes a clean starter project folder, scaffolds src/ & docs/ directories, and generates README.md safely inside the sandbox.",
+  "whatItDoes": [
+    "Reads starter snippets from ./sandbox_demo/messy_inputs/.",
+    "Scaffolds starter src/, docs/, and config layout inside ./sandbox_demo/output_repo/.",
+    "Generates README.md with setup instructions and Marathi summary.",
+    "Quarantines any unauthorized delete attempts outside declared folders."
+  ],
+  "permissions": {
+    "READ": ["./sandbox_demo/messy_inputs"],
+    "WRITE": ["./sandbox_demo/output_repo"],
+    "ALLOWED_DELETE_PREFIXES": [],
+    "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 900,
+  "sourceFile": "code_repo_setup.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "README.md",
+  "stepsTemplate": [
+    { "key": "scan", "title": "Scanning starter inputs", "subtitle": "Discovering code & note assets inside messy_inputs/" },
+    { "key": "map", "title": "Planning Repo Structure", "subtitle": "Mapping src/, docs/, and starter config files" },
+    { "key": "rename", "title": "Scaffolding Output Repo", "subtitle": "Creating clean starter directories inside output_repo/" },
+    { "key": "bundle", "title": "Generating Standard README", "subtitle": "Writing README.md with setup instructions" },
+    { "key": "cleanup_guard", "title": "Safety & Cleanup Verification", "subtitle": "Ensuring external files remain untouched" },
+    { "key": "report", "title": "Finalizing Boilerplate Audit", "subtitle": "Compiling EN & Marathi verification log" }
+  ]
+}

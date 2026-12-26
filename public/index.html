@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowPack v1.0 — Build Once, Share Forever</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Shared Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="2.5"></circle>
+            <circle cx="18" cy="6" r="2.5"></circle>
+            <circle cx="12" cy="18" r="2.5"></circle>
+            <path d="M8.2 7.2 10.8 15.8M15.8 7.2 13.2 15.8M8.5 6h7"></path>
+          </svg>
+        </div>
+        <span class="brand-title">FlowPack</span>
+        <span class="brand-badge">v1.0 • Agentic Workflows</span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Primary Views">
+        <button class="nav-tab" data-tab="monitor" id="tab-btn-monitor">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>Execution Monitor</span>
+        </button>
+        <button class="nav-tab active" data-tab="gallery" id="tab-btn-gallery">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          </svg>
+          <span>Gallery</span>
+        </button>
+        <button class="nav-tab" data-tab="audit" id="tab-btn-audit">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+          <span>Audit History</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="agent-pill">
+          <span class="avatar-dot">AS</span>
+          <span class="status-dot"></span>
+          <span>Connected • Local Agent</span>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btn-topbar-reset-demo" title="Reset ./sandbox_demo/ to clean demo state">
+          ↺ Reset Demo
+        </button>
+        <button class="icon-btn" id="btn-settings" title="Sandbox & Planner Settings" aria-label="Settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <div id="global-error-banner" class="safety-card safety-red hidden" style="margin-bottom:14px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <span id="global-error-text"></span>
+      <button class="icon-btn" id="btn-dismiss-global-error" aria-label="Dismiss error" style="width:28px;height:28px;font-size:1.1rem;">×</button>
+    </div>
+    <!-- TAB 1: GALLERY (Default) -->
+    <section id="view-gallery" class="view active">
+      <div class="import-bar card">
+        <label for="import-file-picker" class="import-label">Import a workflow package</label>
+        <input type="file" id="import-file-picker" accept=".json,application/json" />
+        <button class="btn btn-primary" id="btn-import-workflow" type="button" disabled>Import Workflow</button>
+        <span class="muted-text">Validated JSON workflow package (.json)</span>
+      </div>
+      <div id="import-error-banner" class="safety-card safety-red hidden" style="margin-top:10px;padding:10px 14px;"></div>
+
+      <div class="gallery-toolbar">
+        <div class="segmented-tabs" role="tablist">
+          <button class="seg-btn active" id="subtab-library" data-subtab="library">
+            <span>Library</span>
+            <span class="count-pill" id="library-count">0</span>
+          </button>
+          <button class="seg-btn" id="subtab-installed" data-subtab="installed">
+            <span>My Workflows</span>
+            <span class="count-pill" id="installed-count">0</span>
+          </button>
+        </div>
+        <div class="gallery-hint" id="gallery-hint">
+          Synthetic local sandbox active (<code>./sandbox_demo/</code>)
+        </div>
+      </div>
+
+      <div class="gallery-layout" id="gallery-layout">
+        <div class="cards-grid" id="workflow-cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EXECUTION MONITOR -->
+    <section id="view-monitor" class="view">
+      <div id="monitor-content"></div>
+    </section>
+
+    <!-- TAB 3: AUDIT HISTORY -->
+    <section id="view-audit" class="view">
+      <h1 class="page-heading">Kept Workflow History</h1>
+      <p class="muted-text">Only executions you chose to keep appear here.</p>
+      <div class="kept-history-list" id="kept-history-list"></div>
+      <!-- Legacy audit widgets remain in the DOM for existing exports and regression handlers, but are not shown. -->
+      <div class="hidden" aria-hidden="true">
+      <div class="audit-filter-bar card">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="text" id="audit-search-input" placeholder="Search logs, errors, workflows..." />
+        </div>
+
+        <select id="audit-workflow-filter" class="select-input" aria-label="Filter by workflow">
+          <option value="all">Workflow: All Workflows</option>
+        </select>
+
+        <div class="status-pills" id="audit-status-pills">
+          <button class="pill-btn active" data-status="all">All</button>
+          <button class="pill-btn" data-status="completed">Completed</button>
+          <button class="pill-btn" data-status="blocked">Blocked</button>
+          <button class="pill-btn" data-status="undone">Undone</button>
+        </div>
+
+        <div class="lang-toggle-group">
+          <span class="muted-label">Language:</span>
+          <div class="lang-switch">
+            <button class="lang-btn active" data-lang="en">EN</button>
+            <button class="lang-btn" data-lang="mr">MR मराठी</button>
+          </div>
+        </div>
+
+        <div class="export-group">
+          <span class="muted-label">Export Log:</span>
+          <button class="btn btn-outline btn-sm" id="btn-audit-export-json">JSON</button>
+          <button class="btn btn-outline btn-sm" id="btn-audit-export-csv">CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="audit-kpi-grid"></div>
+      <div class="card panel-card agent-history-card" id="agent-history-card">
+        <h2>Recent Workflow Tasks</h2>
+        <div id="agent-history-list" class="agent-history-list"></div>
+      </div>
+
+      <div class="audit-split">
+        <div class="card audit-table-card">
+          <div class="card-header-row">
+            <h2>Past Workflow Runs</h2>
+            <span class="muted-text" id="audit-records-count">Showing 0 records</span>
+          </div>
+          <div class="table-wrap">
+            <table class="runs-table">
+              <thead>
+                <tr>
+                  <th>WORKFLOW NAME</th>
+                  <th>TIMESTAMP</th>
+                  <th>STATUS</th>
+                  <th>DURATION / SAVED</th>
+                  <th>ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody id="audit-runs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <aside class="card audit-inspector" id="audit-inspector"></aside>
+      </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop hidden" id="workflow-modal" role="dialog" aria-modal="true" aria-labelledby="workflow-modal-title">
+    <div class="modal card workflow-modal-card"><div id="workflow-modal-content"></div></div>
+  </div>
+
+  <!-- Settings / Sandbox Inspector Modal -->
+  <div class="modal-backdrop hidden" id="settings-modal">
+    <div class="modal card">
+      <div class="modal-header">
+        <h3>Local Agent &amp; Sandbox Controls</h3>
+        <button class="icon-btn" id="btn-close-settings" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="settings-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

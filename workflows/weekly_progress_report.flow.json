@@ -1,0 +1,38 @@
+{
+  "id": "weekly-progress-report",
+  "name": "Weekly Progress Report Generator",
+  "version": "1.0",
+  "author": "TeamFlow",
+  "verified": true,
+  "category": "Reporting",
+  "icon": "file-text",
+  "sizeLabel": "14 KB",
+  "description": "Reads organized submission output, compiles structured activity metrics, and publishes weekly_summary.md with Marathi executive digest.",
+  "whatItDoes": [
+    "Reads organized deliverables from ./sandbox_demo/output_submission/.",
+    "Aggregates file counts, categories, and completion status cleanly.",
+    "Compiles weekly_summary.md with English & Marathi (मराठी) executive overview.",
+    "Enforces approval before overwriting an existing weekly_summary.md."
+  ],
+  "permissions": {
+    "READ": ["./sandbox_demo/output_submission"],
+    "WRITE": ["./sandbox_demo/output_reports"],
+    "ALLOWED_DELETE_PREFIXES": [],
+    "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 540,
+  "sourceFile": "weekly_progress_report.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "weekly_summary.md",
+  "stepsTemplate": [
+    { "key": "scan", "title": "Scanning organized output folder", "subtitle": "Reading organized files from output_submission/" },
+    { "key": "map", "title": "Aggregating Weekly Metrics", "subtitle": "Categorizing PDFs, diagrams, code, and notes" },
+    { "key": "rename", "title": "Archiving Digest Snapshot", "subtitle": "Saving processed snapshot inside output_reports/" },
+    { "key": "bundle", "title": "Writing Weekly Summary", "subtitle": "Creating weekly_summary.md in output_reports/" },
+    { "key": "cleanup_guard", "title": "Safety & Cleanup Verification", "subtitle": "Validating sandbox boundary enforcement" },
+    { "key": "report", "title": "Generating Bilingual Digest", "subtitle": "Finalizing English & Marathi status summary" }
+  ]
+}

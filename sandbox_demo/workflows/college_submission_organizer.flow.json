@@ -1,0 +1,66 @@
+{
+  "id": "college-submission-organizer",
+  "name": "College Submission Organizer",
+  "version": "1.2",
+  "author": "DevCommunity",
+  "verified": true,
+  "category": "Academic / Automation",
+  "icon": "folder",
+  "sizeLabel": "18 KB",
+  "description": "Scans messy folders, renames files to RollNo_Name_Subject.pdf, organizes images, formats code/reports, and prepares a submission bundle with Marathi summary fallback.",
+  "whatItDoes": [
+    "Multi-step planning for messy folders, unexpected /drafts subfolders, and mixed file types.",
+    "Renames files to RollNo_Name_Subject.pdf and groups images, code, and notes cleanly.",
+    "Automated directory creation and bilingual (EN + Marathi) summary report generation.",
+    "Approval gates on existing overwrites and strict sandbox blocking on outside-folder deletes."
+  ],
+  "permissions": {
+    "readPaths": [
+      "~/Demo/Raw_Files"
+    ],
+    "writePaths": [
+      "~/Demo/Final_Submission"
+    ],
+    "deletePaths": [],
+    "blockedLabel": "All directories outside declared paths",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 720,
+  "sourceFile": "college_submission_organizer.flow.json",
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "summary_report.md",
+  "stepsTemplate": [
+    {
+      "key": "scan",
+      "title": "Scanning input directory",
+      "subtitle": "Inspecting raw files and detecting unexpected subfolders"
+    },
+    {
+      "key": "map",
+      "title": "Filtering & Mapping Files",
+      "subtitle": "Mapping roll numbers, subjects, and file categories"
+    },
+    {
+      "key": "rename",
+      "title": "Renaming & Normalization",
+      "subtitle": "Formatting PDFs to RollNo_Name_Subject.pdf & organizing assets"
+    },
+    {
+      "key": "bundle",
+      "title": "Creating Submission Bundle",
+      "subtitle": "Packaging code, images & summary_report.md"
+    },
+    {
+      "key": "cleanup_guard",
+      "title": "Safety & Cleanup Verification",
+      "subtitle": "Checking archive cleanup against sandbox guard"
+    },
+    {
+      "key": "report",
+      "title": "Generating Final Summary Report",
+      "subtitle": "Creating English & Marathi (मराठी) plain-language overview"
+    }
+  ]
+}

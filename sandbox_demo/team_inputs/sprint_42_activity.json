@@ -1,0 +1,10 @@
+{
+  "sprint": 42,
+  "synthetic": true,
+  "completedTasks": 14,
+  "inProgress": 3,
+  "highlights": [
+    "Sandbox guard tests passed",
+    "Marathi plain-language logs added"
+  ]
+}

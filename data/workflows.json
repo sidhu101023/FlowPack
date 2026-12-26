@@ -1,0 +1,264 @@
+[
+  {
+    "id": "code-repo-setup",
+    "name": "Code Repo Setup & Boilerplate",
+    "version": "2.1",
+    "author": "StackCraft",
+    "verified": true,
+    "category": "Development",
+    "icon": "code",
+    "sizeLabel": "22 KB",
+    "description": "Initializes a clean starter project folder, scaffolds src/ & docs/ directories, and generates README.md safely inside the sandbox.",
+    "whatItDoes": [
+      "Reads starter snippets from ./sandbox_demo/messy_inputs/.",
+      "Scaffolds starter src/, docs/, and config layout inside ./sandbox_demo/output_repo/.",
+      "Generates README.md with setup instructions and Marathi summary.",
+      "Quarantines any unauthorized delete attempts outside declared folders."
+    ],
+    "permissions": {
+      "READ": [
+        "./sandbox_demo/messy_inputs"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_repo"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+      "approvalLabel": "Required for deleting or overwriting",
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    },
+    "estimatedManualSeconds": 900,
+    "sourceFile": "code_repo_setup.flow.json",
+    "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+    "summaryFilename": "README.md",
+    "stepsTemplate": [
+      {
+        "key": "scan",
+        "title": "Scanning starter inputs",
+        "subtitle": "Discovering code & note assets inside messy_inputs/"
+      },
+      {
+        "key": "map",
+        "title": "Planning Repo Structure",
+        "subtitle": "Mapping src/, docs/, and starter config files"
+      },
+      {
+        "key": "rename",
+        "title": "Scaffolding Output Repo",
+        "subtitle": "Creating clean starter directories inside output_repo/"
+      },
+      {
+        "key": "bundle",
+        "title": "Generating Standard README",
+        "subtitle": "Writing README.md with setup instructions"
+      },
+      {
+        "key": "cleanup_guard",
+        "title": "Safety & Cleanup Verification",
+        "subtitle": "Ensuring external files remain untouched"
+      },
+      {
+        "key": "report",
+        "title": "Finalizing Boilerplate Audit",
+        "subtitle": "Compiling EN & Marathi verification log"
+      }
+    ]
+  },
+  {
+    "id": "college-submission-organizer",
+    "name": "College Submission Organizer",
+    "version": "1.2",
+    "author": "DevCommunity",
+    "verified": true,
+    "category": "Academic / Automation",
+    "icon": "folder",
+    "sizeLabel": "18 KB",
+    "description": "Reads unstructured college documents, classifies them by subject and supported semester evidence, preserves ambiguous files, and builds a verified organized copy with reports.",
+    "whatItDoes": [
+      "Inspects text, Word, spreadsheet, and PowerPoint document content before classifying submissions.",
+      "Organizes files by subject and semester only when document evidence supports the decision.",
+      "Preserves original inputs and avoids overwriting existing output files.",
+      "Generates classification, organization, and duplicate reports, then verifies copied outputs."
+    ],
+    "permissions": {
+      "READ": [
+        "./sandbox_demo/dummy_data/college_unorganized_data"
+      ],
+      "WRITE": [
+        "./sandbox_demo/Result/college_organized_data"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+      "approvalLabel": "Required for deleting or overwriting",
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    },
+    "estimatedManualSeconds": 720,
+    "sourceFile": "college_submission_organizer.flow.json",
+    "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+    "summaryFilename": "organization_report.txt",
+    "stepsTemplate": [
+      {
+        "key": "scan",
+        "title": "Inspecting documents",
+        "subtitle": "Read supported file content and identify duplicates"
+      },
+      {
+        "key": "map",
+        "title": "Planning classification",
+        "subtitle": "Use document evidence for subject and semester"
+      },
+      {
+        "key": "folders",
+        "title": "Preparing destination folders",
+        "subtitle": "Create missing folders only after plan approval"
+      },
+      {
+        "key": "copy",
+        "title": "Copying verified files",
+        "subtitle": "Preserve originals and avoid collisions"
+      },
+      {
+        "key": "reports",
+        "title": "Generating reports",
+        "subtitle": "Write classification and duplicate reports"
+      },
+      {
+        "key": "verify",
+        "title": "Verifying results",
+        "subtitle": "Compare output files with the source dataset"
+      }
+    ]
+  },
+  {
+    "id": "weekly-progress-report",
+    "name": "Weekly Progress Report Generator",
+    "version": "1.0",
+    "author": "TeamFlow",
+    "verified": true,
+    "category": "Reporting",
+    "icon": "file-text",
+    "sizeLabel": "14 KB",
+    "description": "Reads organized submission output, compiles structured activity metrics, and publishes weekly_summary.md with Marathi executive digest.",
+    "whatItDoes": [
+      "Reads organized deliverables from ./sandbox_demo/output_submission/.",
+      "Aggregates file counts, categories, and completion status cleanly.",
+      "Compiles weekly_summary.md with English & Marathi (मराठी) executive overview.",
+      "Enforces approval before overwriting an existing weekly_summary.md."
+    ],
+    "permissions": {
+      "READ": [
+        "./sandbox_demo/output_submission"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_reports"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "blockedLabel": "All directories outside declared paths (including protected_outside/)",
+      "approvalLabel": "Required for deleting or overwriting",
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    },
+    "estimatedManualSeconds": 540,
+    "sourceFile": "weekly_progress_report.flow.json",
+    "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+    "summaryFilename": "weekly_summary.md",
+    "stepsTemplate": [
+      {
+        "key": "scan",
+        "title": "Scanning organized output folder",
+        "subtitle": "Reading organized files from output_submission/"
+      },
+      {
+        "key": "map",
+        "title": "Aggregating Weekly Metrics",
+        "subtitle": "Categorizing PDFs, diagrams, code, and notes"
+      },
+      {
+        "key": "rename",
+        "title": "Archiving Digest Snapshot",
+        "subtitle": "Saving processed snapshot inside output_reports/"
+      },
+      {
+        "key": "bundle",
+        "title": "Writing Weekly Summary",
+        "subtitle": "Creating weekly_summary.md in output_reports/"
+      },
+      {
+        "key": "cleanup_guard",
+        "title": "Safety & Cleanup Verification",
+        "subtitle": "Validating sandbox boundary enforcement"
+      },
+      {
+        "key": "report",
+        "title": "Generating Bilingual Digest",
+        "subtitle": "Finalizing English & Marathi status summary"
+      }
+    ]
+  },
+  {
+    "id": "synthetic-invoice-sorter",
+    "name": "Synthetic Invoice & Receipt Sorter",
+    "version": "1.0",
+    "author": "FinOpsLab",
+    "verified": true,
+    "category": "Operations",
+    "icon": "layers",
+    "sizeLabel": "12 KB",
+    "description": "Categorizes synthetic vendor receipts, normalizes filenames, and compiles expense_ledger.md without touching external folders.",
+    "whatItDoes": [
+      "Scans synthetic receipt documents and nested /drafts folders.",
+      "Normalizes filenames into clean output layout inside output_submission/.",
+      "Generates expense_ledger.md with approval gate on overwrite."
+    ],
+    "permissions": {
+      "READ": [
+        "./sandbox_demo/messy_inputs"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_submission"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "blockedLabel": "All directories outside declared paths",
+      "approvalLabel": "Required for deleting or overwriting",
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true
+    },
+    "estimatedManualSeconds": 600,
+    "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+    "summaryFilename": "expense_ledger.md",
+    "stepsTemplate": [
+      {
+        "key": "scan",
+        "title": "Scanning input receipts",
+        "subtitle": "Collecting synthetic receipts and draft notes"
+      },
+      {
+        "key": "map",
+        "title": "Categorizing Vendors",
+        "subtitle": "Assigning date and category tags"
+      },
+      {
+        "key": "rename",
+        "title": "Normalizing Receipt Files",
+        "subtitle": "Writing structured copies to output directory"
+      },
+      {
+        "key": "bundle",
+        "title": "Writing Expense Ledger",
+        "subtitle": "Creating expense_ledger.md summary"
+      },
+      {
+        "key": "cleanup_guard",
+        "title": "Safety Boundary Check",
+        "subtitle": "Verifying no outside files are touched"
+      },
+      {
+        "key": "report",
+        "title": "Generating Final Report",
+        "subtitle": "Exporting EN & Marathi ledger notes"
+      }
+    ]
+  }
+]

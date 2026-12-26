@@ -1,0 +1,38 @@
+# Academic Report – Digital Logic and Number Systems
+
+**Subject:** Computer Organization and Architecture  
+**Semester:** Second Semester  
+**Report Number:** 01
+
+## 1. Binary Number System
+The binary number system uses two digits: 0 and 1.
+
+Example:
+(1010)₂ = (10)₁₀
+
+## 2. Decimal Number System
+The decimal system uses digits from 0 to 9.
+
+## 3. Logic Gates
+Basic logic gates include:
+- AND Gate
+- OR Gate
+- NOT Gate
+- NAND Gate
+- NOR Gate
+- XOR Gate
+
+## 4. Boolean Algebra
+Boolean algebra is used to represent and simplify logical expressions.
+
+## 5. Flip-Flops
+Flip-flops are sequential logic circuits used to store binary information.
+
+## 6. Applications
+- Digital circuits
+- Memory systems
+- Processor design
+- Control systems
+
+## Conclusion
+Number systems and digital logic form an important foundation of Computer Organization and Architecture.

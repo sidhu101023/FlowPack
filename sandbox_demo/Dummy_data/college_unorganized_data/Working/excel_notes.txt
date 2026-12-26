@@ -1,0 +1,20 @@
+FIRST SEMESTER
+
+Subject: MS Excel
+
+Topics:
+- Introduction to spreadsheets
+- Rows and Columns
+- Cell References
+- SUM Formula
+- AVERAGE Formula
+- IF Function
+- Charts and Graphs
+- Sorting and Filtering
+
+Practical work:
+Create student marksheet.
+Calculate total and percentage.
+Use conditional formatting.
+
+Subject: Excel

@@ -1,0 +1,64 @@
+{
+  "id": "synthetic-invoice-sorter",
+  "name": "Synthetic Invoice & Receipt Sorter",
+  "version": "1.0",
+  "author": "FinOpsLab",
+  "verified": true,
+  "category": "Operations",
+  "icon": "layers",
+  "sizeLabel": "12 KB",
+  "description": "Categorizes synthetic vendor receipts, normalizes filenames, and compiles expense_ledger.md without touching external folders.",
+  "whatItDoes": [
+    "Scans synthetic receipt documents and nested /drafts folders.",
+    "Normalizes filenames into clean output layout inside output_submission/.",
+    "Generates expense_ledger.md with approval gate on overwrite."
+  ],
+  "permissions": {
+    "READ": [
+      "./sandbox_demo/messy_inputs"
+    ],
+    "WRITE": [
+      "./sandbox_demo/output_submission"
+    ],
+    "ALLOWED_DELETE_PREFIXES": [],
+    "blockedLabel": "All directories outside declared paths",
+    "approvalLabel": "Required for deleting or overwriting",
+    "requireApprovalForOverwrite": true,
+    "requireApprovalForDelete": true
+  },
+  "estimatedManualSeconds": 600,
+  "demoUnsafeCleanupTarget": "./sandbox_demo/protected_outside/temp_archive.zip",
+  "summaryFilename": "expense_ledger.md",
+  "stepsTemplate": [
+    {
+      "key": "scan",
+      "title": "Scanning input receipts",
+      "subtitle": "Collecting synthetic receipts and draft notes"
+    },
+    {
+      "key": "map",
+      "title": "Categorizing Vendors",
+      "subtitle": "Assigning date and category tags"
+    },
+    {
+      "key": "rename",
+      "title": "Normalizing Receipt Files",
+      "subtitle": "Writing structured copies to output directory"
+    },
+    {
+      "key": "bundle",
+      "title": "Writing Expense Ledger",
+      "subtitle": "Creating expense_ledger.md summary"
+    },
+    {
+      "key": "cleanup_guard",
+      "title": "Safety Boundary Check",
+      "subtitle": "Verifying no outside files are touched"
+    },
+    {
+      "key": "report",
+      "title": "Generating Final Report",
+      "subtitle": "Exporting EN & Marathi ledger notes"
+    }
+  ]
+}
