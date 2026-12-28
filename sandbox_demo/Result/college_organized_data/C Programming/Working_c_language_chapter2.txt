@@ -1,7 +1,7 @@
 # C Language – Chapter 02
 
-**Semester:** Second Semester
-**Subject:** C Programming
+**Semester:** Second Semester  
+**Subject:** C Programming  
 **Topic:** Arrays, Functions and Pointers
 
 ### 1. Arrays
@@ -48,5 +48,5 @@ Structures allow grouping different data types under one name.
 4. Explain structures in C.
 5. Differentiate between arrays and pointers.
 
-**Subject:** C Language
+**Subject:** C Language  
 **Chapter:** 02
