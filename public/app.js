@@ -1,6 +1,7 @@
 ﻿const state = {
   activeTab: 'gallery',
   gallerySubtab: 'library',
+  gallerySearch: '',
   workflows: [],
   planner: null,
   selectedWorkflowId: null,
@@ -302,7 +303,12 @@ async function loadAuditRuns() {
 // GALLERY RENDER
 function renderGallery() {
   const grid = document.getElementById('workflow-cards-grid');
-  const items = state.workflows.filter((workflow) => state.gallerySubtab === 'installed' ? workflow.isInstalled : !workflow.isInstalled);
+  const query = state.gallerySearch.trim().toLowerCase();
+  const items = state.workflows.filter((workflow) => {
+    if (state.gallerySubtab === 'installed' ? !workflow.isInstalled : workflow.isInstalled) return false;
+    if (!query) return true;
+    return [workflow.name, workflow.description, workflow.category, ...(workflow.whatItDoes || [])].join(' ').toLowerCase().includes(query);
+  });
 
   document.getElementById('subtab-library').classList.toggle('active', state.gallerySubtab === 'library');
   document.getElementById('subtab-installed').classList.toggle('active', state.gallerySubtab === 'installed');
@@ -314,6 +320,8 @@ function renderGallery() {
       const actionButtons = state.gallerySubtab === 'installed'
         ? `<button class="btn btn-outline" data-action="open-browse" data-id="${escHtml(wf.id)}">Browse</button>
            <button class="btn btn-outline" data-action="review-permissions" data-id="${escHtml(wf.id)}">Review permissions</button>
+           <button class="btn btn-outline" data-action="edit-workflow" data-id="${escHtml(wf.id)}">Edit</button>
+           <button class="btn btn-outline" data-action="delete-workflow" data-id="${escHtml(wf.id)}">Delete</button>
            <button class="btn btn-primary" data-action="use-workflow" data-id="${escHtml(wf.id)}">▶ Use</button>`
     : `<button class="btn btn-outline" data-action="open-browse" data-id="${escHtml(wf.id)}">Browse</button>
            <button class="btn btn-primary" data-action="install" data-id="${escHtml(wf.id)}">Install</button>`;
@@ -353,6 +361,25 @@ function renderGallery() {
   modal.classList.remove('hidden');
 }
 
+function openWorkflowEditor(workflow = {}) {
+  const modal = document.getElementById('workflow-modal'); const content = document.getElementById('workflow-modal-content');
+  content.innerHTML = `<div class="modal-header"><h3 id="workflow-modal-title">${workflow.id ? 'Edit workflow' : 'Create workflow'}</h3><button class="icon-btn" id="btn-close-workflow-modal" aria-label="Close">×</button></div><div class="modal-body"><label>Name</label><input id="workflow-form-name" value="${escHtml(workflow.name || '')}" maxlength="120" required><label>Workflow ID</label><input id="workflow-form-id" value="${escHtml(workflow.id || '')}" maxlength="80" ${workflow.id ? 'disabled' : ''} placeholder="my-workflow"><label>Version</label><input id="workflow-form-version" value="${escHtml(workflow.version || '1.0')}"><label>Category</label><input id="workflow-form-category" value="${escHtml(workflow.category || 'Automation')}"><label>Description</label><textarea id="workflow-form-description" maxlength="2000">${escHtml(workflow.description || '')}</textarea><label>READ paths, one per line</label><textarea id="workflow-form-read">${escHtml((workflow.permissions?.READ || []).join('\n'))}</textarea><label>WRITE paths, one per line</label><textarea id="workflow-form-write">${escHtml((workflow.permissions?.WRITE || []).join('\n'))}</textarea><button class="btn btn-primary btn-block" id="btn-save-workflow" data-id="${escHtml(workflow.id || '')}">Save workflow</button></div>`;
+  modal.classList.remove('hidden');
+}
+
+async function saveWorkflowFromEditor(id = '') {
+  const split = (value) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const workflow = { id: id || document.getElementById('workflow-form-id').value.trim(), name: document.getElementById('workflow-form-name').value.trim(), version: document.getElementById('workflow-form-version').value.trim(), category: document.getElementById('workflow-form-category').value.trim(), description: document.getElementById('workflow-form-description').value.trim(), permissions: { READ: split(document.getElementById('workflow-form-read').value), WRITE: split(document.getElementById('workflow-form-write').value), ALLOWED_DELETE_PREFIXES: [] } };
+  if (!workflow.name || !workflow.version || !workflow.permissions.READ.length || !workflow.permissions.WRITE.length) return showToast('Name, version, READ paths and WRITE paths are required.');
+  const result = await api(id ? `/api/workflows/${encodeURIComponent(id)}` : '/api/workflows', { method: id ? 'PUT' : 'POST', body: JSON.stringify(workflow) });
+  state.selectedWorkflowId = result.workflow.id; state.drawerMode = null; document.getElementById('workflow-modal').classList.add('hidden'); await loadWorkflows(); showToast(id ? 'Workflow updated.' : 'Workflow created.');
+}
+
+async function deleteWorkflow(id) {
+  const workflow = state.workflows.find((item) => item.id === id); if (!workflow || !window.confirm(`Delete workflow “${workflow.name}”? This cannot be undone.`)) return;
+  try { await api(`/api/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' }); await loadWorkflows(); showToast('Workflow deleted.'); } catch (error) { showToast(error.message); }
+}
+
 // EXECUTION MONITOR RENDER
 function renderMonitor() {
   const root = document.getElementById('monitor-content');
@@ -363,16 +390,21 @@ function renderMonitor() {
   const review = task?.status === 'completed' && !task.reviewDecision;
   const grants = workflow.installedMeta?.approvedGrants?.READ || workflow.permissions?.READ || [];
   const folders = [...new Set([...grants, ...state.availableFolders])].filter((folder) => grants.some((grant) => folder === grant || folder.startsWith(`${grant.replace(/\/$/, '')}/`)));
-  const plan = task?.pendingActionPlan?.map((item) => `${item.tool}: ${JSON.stringify(item.args || {})}`) || [];
+  const plan = task?.pendingActionPlan?.map((item) => `${item.tool}: ${JSON.stringify(item.args || {})}`) || (task?.plan?.actions || []).map((action) => `[${action.status}] ${action.actionType} (${action.toolName}): ${action.description}`);
+  const modelSelected = task?.modelDecisions?.at(-1)?.selectedModel;
+  const replanCount = task?.replanHistory?.length || 0;
+  const lastFailure = task?.lastFailure;
+  const finalVerif = task?.finalVerification;
+  const agenticDetails = task ? `<div class="agentic-meta"><p><strong>Execution ID:</strong> <code>${escHtml(task.id || 'pending')}</code></p>${task.recoveryRequired ? `<p class="tag-pill tag-amber">Recovery review required: ${escHtml(task.recoveryReason || 'Inspect the last durable action before resuming.')}</p>` : ''}${task.phase ? `<p><strong>Phase:</strong> ${escHtml(task.phase)}</p>` : ''}${task.currentAction ? `<p><strong>Current action:</strong> ${escHtml(task.currentAction.actionId)} (${escHtml(task.currentAction.toolName)})</p>` : ''}${modelSelected ? `<p><strong>Model selected:</strong> ${escHtml(modelSelected.name || modelSelected.id)}</p>` : task.planningSource ? `<p><strong>Planner mode:</strong> ${escHtml(task.planningSource)}</p>` : ''}<p><strong>Completed actions:</strong> ${(task.completedActions || []).length} · <strong>Failed:</strong> ${(task.failedActions || []).length} · <strong>Pending:</strong> ${(task.pendingActions || []).length}</p><p><strong>Replanning attempts:</strong> ${replanCount}</p>${lastFailure ? `<p class="tag-pill tag-red">Last failure: ${escHtml(lastFailure.category || '')} — ${escHtml(lastFailure.reason || '')}</p>` : ''}${task.approvalRequirements?.length ? `<p><strong>Approval required for:</strong> ${escHtml(task.approvalRequirements.map((r) => r.actionId).join(', '))}</p>` : ''}${finalVerif ? `<p><strong>Final verification:</strong> ${escHtml(finalVerif.status)} (${finalVerif.verifiedCount} verified, ${finalVerif.failedCount} failed, ${finalVerif.skippedCount} skipped)</p>` : ''}</div>` : '';
   const labels = { pending: 'Analyzing workspace', planning: 'Generating execution plan', awaiting_plan_confirmation: 'Waiting for approval', awaiting_action_plan: 'Waiting for approval', waiting_approval: 'Waiting for approval', running: 'Executing plan', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', denied: 'Cancelled', paused: 'Paused' };
-  const mr = { started: 'अंमलबजावणी सुरू झाली.', context_discovered: 'परवानगी असलेल्या कार्यक्षेत्राचे विश्लेषण झाले.', plan_preview_ready: 'योजना तपासणीसाठी तयार आहे.', context_confirmed: 'कार्याचा संदर्भ मंजूर झाला.', action_plan_ready: 'Gemini ने कृती योजना तयार केली.', action_plan_confirmed: 'कृती योजना मंजूर झाली.', approval_required: 'कृतीसाठी तुमची मंजुरी आवश्यक आहे.', approval_granted: 'मंजूर केलेली कृती पूर्ण झाली.', approval_denied: 'कृती नाकारली; ती चालवली नाही.', tool_call: 'साधनाची विनंती झाली.', tool_result: 'कृती पूर्ण झाली.', tool_error: 'कृती अयशस्वी झाली.', completed: 'कार्य पूर्ण झाले.', failed: 'कार्य अयशस्वी झाले.', cancelled: 'कार्य रद्द झाले.', kept: 'परिणाम जतन केला.', undone: 'बदल पूर्ववत केले.', undo_partial: 'काही बदल पूर्ववत झाले; काही पुनर्प्राप्ती आवश्यक आहे.' };
+  const mr = { started: 'अंमलबजावणी सुरू झाली.', context_discovered: 'परवानगी असलेल्या कार्यक्षेत्राचे विश्लेषण झाले.', plan_preview_ready: 'योजना तपासणीसाठी तयार आहे.', context_confirmed: 'कार्याचा संदर्भ मंजूर झाला.', action_plan_ready: 'Gemini ने कृती योजना तयार केली.', action_plan_confirmed: 'कृती योजना मंजूर झाली.', approval_required: 'कृतीसाठी तुमची मंजुरी आवश्यक आहे.', approval_granted: 'मंजूर केलेली कृती पूर्ण झाली.', approval_denied: 'कृती नाकारली; ती चालवली नाही.', tool_call: 'साधनाची विनंती झाली.', tool_selected: 'साधन निवडले गेले.', tool_result: 'कृती पूर्ण झाली.', tool_error: 'कृती अयशस्वी झाली.', replan: 'योजना पुन्हा तयार केली गेली.', phase_changed: 'टप्पा बदलला.', verification: 'अंतिम पडताळणी पूर्ण झाली.', completed: 'कार्य पूर्ण झाले.', failed: 'कार्य अयशस्वी झाले.', cancelled: 'कार्य रद्द झाले.', kept: 'परिणाम जतन केला.', undone: 'बदल पूर्ववत केले.', undo_partial: 'काही बदल पूर्ववत झाले; काही पुनर्प्राप्ती आवश्यक आहे.' };
   const elapsed = task?.createdAt ? Math.max(0, ((task.completedAt ? new Date(task.completedAt) : new Date()) - new Date(task.createdAt)) / 1000) : null;
   root.innerHTML = `<h1 class="page-heading">${escHtml(workflow.name)}</h1>
     <section class="monitor-input-grid"><div class="card panel-card input-box"><h3>Upload Folder</h3><label for="monitor-target-path">Select an approved input folder</label><select id="monitor-target-path" ${busy ? 'disabled' : ''}><option value="">Choose an approved folder</option>${folders.map((folder) => `<option value="${escHtml(folder)}" ${folder === state.monitorTargetPath ? 'selected' : ''}>${escHtml(folder)}</option>`).join('')}</select><p class="muted-text">Folders are limited to installed READ permissions.</p></div><div class="card panel-card input-box"><h3>Description</h3><textarea id="monitor-task-description" maxlength="4000" ${busy ? 'disabled' : ''} placeholder="Describe what you want the workflow to do.">${escHtml(state.monitorTaskDescription)}</textarea></div></section>
     <div class="run-actions"><button class="btn btn-primary btn-lg" id="btn-workflow-agent-run" data-wf-id="${escHtml(workflow.id)}" ${workflow.isInstalled && state.monitorTargetPath && state.monitorTaskDescription.trim() && !busy && !(task?.status === 'completed' && (!task.reviewDecision || task.reviewDecision === 'undo_partial')) ? '' : 'disabled'}>Run Workflow</button><button class="btn btn-outline btn-lg" id="btn-agent-cancel" ${busy ? '' : 'disabled'}>Stop</button></div>
     <div class="monitor-grid redesigned-monitor-grid"><div class="monitor-col">
-    <section class="card panel-card scroll-box planning-box"><h3>Agentic Planning</h3><strong>${escHtml(task ? (labels[task.status] || task.status.replaceAll('_', ' ')) : 'Waiting for input')}</strong>${task?.contextSnapshot ? `<p>Workspace: ${escHtml(task.contextSnapshot.summary?.workspace || task.targetPath || '')}</p>` : ''}${plan.length ? `<ol>${plan.map((line) => `<li>${escHtml(line)}</li>`).join('')}</ol>` : task?.finalResponse ? `<p>${escHtml(task.finalResponse)}</p>` : '<p class="muted-text">Gemini’s generated operation plan will appear here after analysis and context review.</p>'}${task?.pendingApproval ? `<div class="approval-callout"><p>${escHtml(task.pendingApproval.approval?.reason || task.pendingApproval.tool)}</p><button class="btn btn-primary" id="btn-agent-approve">Accept</button> <button class="btn btn-outline" id="btn-agent-deny">Deny</button></div>` : ''}${task?.status === 'awaiting_action_plan' ? '<button class="btn btn-primary" id="btn-action-plan-approve">Accept Plan</button> <button class="btn btn-outline" id="btn-action-plan-reject">Deny Plan</button>' : ''}</section>
-    <section class="card panel-card approval-box"><h3>Approval / Notifications</h3>${!task ? '<p class="muted-text">Execution notifications appear here.</p>' : `<p>${escHtml(task.status === 'completed' ? 'Execution completed. Review the output before choosing Keep or Undo All.' : task.status === 'awaiting_plan_confirmation' ? 'Gemini analyzed the workspace. Accept the context to continue.' : task.status === 'waiting_approval' || task.status === 'awaiting_action_plan' ? 'Your approval is required to continue.' : task.finalResponse || labels[task.status] || task.status)}</p>${task.status === 'awaiting_plan_confirmation' ? '<button class="btn btn-primary" id="btn-context-confirm">Accept Context</button> <button class="btn btn-outline" id="btn-action-plan-reject">Deny</button>' : ''}${task.status === 'completed' ? '<button class="btn btn-outline" id="btn-skip-notice">Skip</button>' : ''}${task.status === 'completed' && task.generatedPaths?.length ? `<button class="btn btn-outline" id="btn-open-output" data-path="${escHtml(task.generatedPaths.at(-1))}">Open Output Folder</button>` : ''}${task.status === 'paused' ? '<button class="btn btn-primary" id="btn-agent-resume">Resume</button>' : ''}`}</section>
+    <section class="card panel-card scroll-box planning-box"><h3>Agentic Planning</h3><strong>${escHtml(task ? (labels[task.status] || task.status.replaceAll('_', ' ')) : 'Waiting for input')}</strong>${agenticDetails}${task?.contextSnapshot ? `<p>Workspace: ${escHtml(task.contextSnapshot.summary?.workspace || task.targetPath || '')}</p>` : ''}${plan.length ? `<ol>${plan.map((line) => `<li>${escHtml(line)}</li>`).join('')}</ol>` : task?.finalResponse ? `<p>${escHtml(task.finalResponse)}</p>` : '<p class="muted-text">Generated operation plan will appear here after analysis and context review.</p>'}${task?.pendingApproval ? `<div class="approval-callout"><p>${escHtml(task.pendingApproval.approval?.reason || task.pendingApproval.tool)}</p><button class="btn btn-primary" id="btn-agent-approve">Accept</button> <button class="btn btn-outline" id="btn-agent-deny">Deny</button></div>` : ''}${task?.status === 'awaiting_action_plan' ? '<button class="btn btn-primary" id="btn-action-plan-approve">Accept Plan</button> <button class="btn btn-outline" id="btn-action-plan-reject">Deny Plan</button>' : ''}</section>
+    <section class="card panel-card approval-box"><h3>Approval / Notifications</h3>${!task ? '<p class="muted-text">Execution notifications appear here.</p>' : `<p>${escHtml(task.status === 'completed' ? 'Execution completed. Review the output before choosing Keep or Undo All.' : task.status === 'awaiting_plan_confirmation' ? 'Gemini analyzed the workspace. Accept the context to continue.' : task.status === 'waiting_approval' || task.status === 'awaiting_action_plan' ? 'Your approval is required to continue.' : task.finalResponse || (task.status === 'failed' && task.error) || labels[task.status] || task.status)}</p>${task.recoveryRequired ? `<p class="tag-pill tag-amber">Recovery review required: ${escHtml(task.recoveryReason || 'Inspect the execution before resuming.')}</p>` : ''}${task.status === 'awaiting_plan_confirmation' ? '<button class="btn btn-primary" id="btn-context-confirm">Accept Context</button> <button class="btn btn-outline" id="btn-action-plan-reject">Deny</button>' : ''}${task.status === 'completed' ? '<button class="btn btn-outline" id="btn-skip-notice">Skip</button>' : ''}${task.status === 'completed' && task.generatedPaths?.length ? `<button class="btn btn-outline" id="btn-open-output" data-path="${escHtml(task.generatedPaths.at(-1))}">Open Output Folder</button>` : ''}${task.status === 'paused' ? '<button class="btn btn-primary" id="btn-agent-resume">Resume</button>' : ''}`}</section>
     </div><div class="monitor-col"><section class="card panel-card scroll-box audit-box"><h3>Audit Log</h3><div class="log-list">${task?.timeline?.length ? task.timeline.map((event) => { const target = event.args?.source || event.args?.destination || event.args?.path || event.result?.data?.path || event.result?.data?.destination; return `<div class="log-row audit-event"><span class="log-ts">${escHtml(new Date(event.at).toLocaleString())}</span><div class="log-msg"><strong>${escHtml(event.tool || event.type.replaceAll('_', ' '))}</strong><span>English: ${escHtml(event.description)}</span><span lang="mr">मराठी: ${escHtml(mr[event.type] || 'कारवाईची नोंद सुरक्षित ठेवली आहे.')}</span>${target ? `<small>${escHtml(target)}</small>` : ''}</div></div>`; }).join('') : '<p class="muted-text">Audit events appear here in English and Marathi.</p>'}</div><div class="review-actions"><button class="btn btn-outline" id="btn-monitor-undo" ${review || task?.reviewDecision === 'undo_partial' ? '' : 'disabled'}>${task?.reviewDecision === 'undo_partial' ? 'Retry Safe Recovery' : 'Undo All'}</button><button class="btn btn-primary" id="btn-monitor-keep" ${review ? '' : 'disabled'}>Keep</button></div>${task?.undoResults ? `<p>${task.undoResults.reverted.length} reverted; ${task.undoResults.skipped.length} need recovery.</p><ul>${[...task.undoResults.reverted, ...task.undoResults.skipped].map((entry) => `<li>${escHtml(entry)}</li>`).join('')}</ul>` : ''}</section>
     <section class="card panel-card progress-box"><h3>Execution Progress</h3>${busy ? '<div class="indeterminate-progress"></div>' : ''}<strong>${task?.status === 'completed' ? '100%' : busy ? 'In progress' : '—'}</strong><p>${escHtml(workflow.name)}</p><p>Manual time: Not measured (no human baseline is recorded)</p><p>Tools used: ${Number(task?.toolCalls || 0)}</p><p>Agent timing: ${elapsed === null ? 'Not recorded' : `${elapsed.toFixed(1)} seconds total`}</p></section></div></div>`;
 }
@@ -406,7 +438,9 @@ function renderActionPlan(task) {
 function renderAudit() {
   const keptRoot = document.getElementById('kept-history-list');
   if (keptRoot) {
-    keptRoot.innerHTML = state.history.length ? state.history.map((entry) => `<article class="card kept-history-card"><h2>${escHtml(entry.workflowName)}</h2><p>${escHtml(new Date(entry.completedAt).toLocaleString())}</p><p>${escHtml(entry.description)}</p></article>`).join('') : '<div class="card panel-card muted-text">No kept workflows yet.</div>';
+    const kept = state.history.map((entry) => `<article class="card kept-history-card"><h2>${escHtml(entry.workflowName)}</h2><p>${escHtml(new Date(entry.completedAt).toLocaleString())}</p><p>${escHtml(entry.description)}</p></article>`).join('');
+    const events = state.agentTasks.flatMap((task) => (task.timeline || []).slice(-8).map((event) => ({ task, event }))).sort((a, b) => new Date(b.event.at || 0) - new Date(a.event.at || 0)).slice(0, 30).map(({ task, event }) => `<article class="card kept-history-card"><h3>${escHtml(task.workflowName || 'Workflow execution')}</h3><p>${escHtml(new Date(event.at).toLocaleString())} · ${escHtml(event.type)}</p><p>${escHtml(event.description || '')}</p></article>`).join('');
+    keptRoot.innerHTML = kept || events ? `${kept}<h2 class="page-heading">Recent execution events</h2>${events}` : '<div class="card panel-card muted-text">No workflow history or execution events yet.</div>';
     return;
   }
   // Keep the English and Marathi toggle buttons in Audit History synced with state.language.
@@ -786,6 +820,8 @@ document.addEventListener('DOMContentLoaded', () => {
     state.drawerMode = null;
     loadWorkflows();
   });
+  document.getElementById('btn-create-workflow').addEventListener('click', () => openWorkflowEditor());
+  document.getElementById('workflow-search-input').addEventListener('input', (e) => { state.gallerySearch = e.target.value; renderGallery(); });
 
   const filePicker = document.getElementById('import-file-picker');
   document.getElementById('btn-import-workflow').addEventListener('click', () => {
@@ -804,6 +840,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (button?.id === 'btn-close-workflow-modal' || event.target.id === 'workflow-modal') { state.drawerMode = null; renderGallery(); return; }
     if (button?.id === 'btn-modal-install') installWorkflow(button.dataset.id);
     if (button?.id === 'btn-modal-save-permissions') reviewWorkflowPermissions(button.dataset.id);
+    if (button?.id === 'btn-save-workflow') saveWorkflowFromEditor(button.dataset.id);
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !document.getElementById('workflow-modal').classList.contains('hidden')) { state.drawerMode = null; renderGallery(); }
@@ -824,6 +861,10 @@ document.addEventListener('DOMContentLoaded', () => {
       state.selectedWorkflowId = id; state.drawerMode = 'install'; renderGallery();
     } else if (action === 'review-permissions') {
       state.selectedWorkflowId = id; state.drawerMode = 'permissions'; renderGallery();
+    } else if (action === 'edit-workflow') {
+      openWorkflowEditor(state.workflows.find((item) => item.id === id));
+    } else if (action === 'delete-workflow') {
+      deleteWorkflow(id);
     } else if (btn.id === 'btn-modal-install') {
       installWorkflow(id);
     } else if (btn.id === 'btn-close-workflow-modal') {

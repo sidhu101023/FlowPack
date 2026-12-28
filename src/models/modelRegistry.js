@@ -34,7 +34,13 @@ function readConfiguration() {
         : String(section.baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
       const apiKeyEnv = provider === 'openrouter' ? String(entry.apiKeyEnv || '').trim() : '';
       const apiKey = provider === 'openrouter' ? resolveOpenRouterApiKey(entry) : '';
-      all.push({ id: entry.id, name: entry.name, provider, modelName: actualId, enabled: override ?? entry.enabled !== false, configured: Boolean(actualId), baseUrl, apiKeyEnv, apiKey });
+      all.push({ id: entry.id, name: entry.name, provider, modelName: actualId, enabled: override ?? entry.enabled !== false, configured: Boolean(actualId), baseUrl, apiKeyEnv, apiKey,
+        verified: entry.verified === true, capabilities: Array.isArray(entry.capabilities) ? entry.capabilities : [],
+        supportedTaskTypes: Array.isArray(entry.supportedTaskTypes) ? entry.supportedTaskTypes : [],
+        contextWindow: Number.isFinite(entry.contextWindow) ? entry.contextWindow : null,
+        maxOutputTokens: Number.isFinite(entry.maxOutputTokens) ? entry.maxOutputTokens : null,
+        preferredFor: Array.isArray(entry.preferredFor) ? entry.preferredFor : [], priority: Number(entry.priority || 0),
+        costTier: entry.costTier || 'unknown', latencyTier: entry.latencyTier || 'unknown' });
     }
   }
   return all;

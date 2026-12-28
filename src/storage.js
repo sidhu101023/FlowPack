@@ -34,19 +34,39 @@ function readJson(filePath, fallback) {
   }
 }
 
+function sleepSync(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* short backoff for transient Windows/OneDrive file locks */ }
+}
+
 function writeJsonAtomic(filePath, data) {
   ensureDataDir();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-  try {
-    fs.renameSync(tmpPath, filePath);
-  } catch {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-    if (fs.existsSync(tmpPath)) {
-      fs.unlinkSync(tmpPath);
+  const payload = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, payload, 'utf8');
+  let lastError = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      fs.renameSync(tmpPath, filePath);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 5 && ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) {
+        sleepSync(20 * (attempt + 1));
+        continue;
+      }
+      break;
     }
   }
+  try {
+    fs.writeFileSync(filePath, payload, 'utf8');
+  } finally {
+    if (fs.existsSync(tmpPath)) {
+      try { fs.unlinkSync(tmpPath); } catch { /* ignore cleanup failure */ }
+    }
+  }
+  if (lastError && !fs.existsSync(filePath)) throw lastError;
 }
 
 function getWorkflows() {
@@ -99,20 +119,51 @@ function appendRunSnapshotEntries(runId, newEntries) {
   return updated;
 }
 
+function withAuditLock(fn) {
+  const lockPath = `${FILES.auditLedger}.lock`;
+  let fd = null;
+  const deadline = Date.now() + 10000;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockPath, 'wx');
+      fs.writeSync(fd, `${process.pid}:${Date.now()}`);
+    } catch (error) {
+      if (error?.code === 'EEXIST') {
+        try {
+          const stat = fs.statSync(lockPath);
+          if (Date.now() - stat.mtimeMs > 10000) fs.unlinkSync(lockPath);
+        } catch { /* ignore race during stale cleanup */ }
+        if (Date.now() > deadline) throw Object.assign(new Error('Timed out acquiring audit ledger lock.'), { code: 'AUDIT_LOCK_TIMEOUT' });
+        sleepSync(15);
+        continue;
+      }
+      throw error;
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
+  }
+}
+
 function appendAuditLedger(event) {
   ensureDataDir();
-  const previousRows = readAuditLedger();
-  const previousIntegrityHash = previousRows.entries.at(-1)?.integrityHash || null;
-  const hashPayload = { ...event, previousIntegrityHash };
-  const entry = {
-    ...hashPayload,
-    recordedAt: new Date().toISOString(),
-    integrityHash: crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex')
-  };
-  const descriptor = fs.openSync(FILES.auditLedger, 'a');
-  try { fs.writeFileSync(descriptor, JSON.stringify(entry) + '\n', 'utf8'); fs.fsyncSync(descriptor); }
-  finally { fs.closeSync(descriptor); }
-  return entry;
+  return withAuditLock(() => {
+    const previousRows = readAuditLedger();
+    const previousIntegrityHash = previousRows.entries.at(-1)?.integrityHash || null;
+    const hashPayload = { ...event, previousIntegrityHash };
+    const entry = {
+      ...hashPayload,
+      recordedAt: new Date().toISOString(),
+      integrityHash: crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex')
+    };
+    const descriptor = fs.openSync(FILES.auditLedger, 'a');
+    try { fs.writeFileSync(descriptor, JSON.stringify(entry) + '\n', 'utf8'); fs.fsyncSync(descriptor); }
+    finally { fs.closeSync(descriptor); }
+    return entry;
+  });
 }
 
 function readAuditLedger() {

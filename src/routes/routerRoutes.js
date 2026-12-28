@@ -1,0 +1,9 @@
+const express = require('express');
+const router = require('../models/hybridModelRouter');
+const r = express.Router();
+r.get('/status', (_q,res) => res.json({ ok:true, ...router.getRouterStatus() }));
+r.get('/models', (_q,res) => res.json({ ok:true, models:router.getRouterStatus().models }));
+r.get('/config', (_q,res) => res.json({ ok:true, preferences:router.preferences }));
+r.post('/test', async (req,res,next) => { try { res.json({ok:true, result:await router.executeWithFallback(req.body || {}, {maxAttempts:1})}); } catch(e){next(e);} });
+r.post('/health/refresh', async (req,res,next) => { try { res.json({ok:true, models:await router.refreshModelHealth({...(req.body||{}),force:true})}); } catch(e){next(e);} });
+module.exports = r;

@@ -28,13 +28,16 @@ const {
 } = require('./src/storage');
 const { getActivePlannerProvider } = require('./src/planner');
 const { startAgentTask, startWorkflowAgentTask, answerAgentClarification, confirmAgentContext, rejectAgentContext, confirmAgentActionPlan, approveAgentTask, denyAgentTask, pauseAgentTask, resumeAgentTask, cancelAgentTask, retryAgentTask } = require('./src/agent');
+const { runAgenticTask, approveAgenticAction, denyAgenticAction, resumeAgenticTask } = require('./src/agentic/engine');
 const { getTask, publicTask } = require('./src/agentMemory');
 const { getAgentTasks } = require('./src/storage');
 const { checkSupabaseConnection } = require('./src/supabaseClient');
 const persistenceRoutes = require('./src/routes/persistenceRoutes');
 const modelRoutes = require('./src/routes/modelRoutes');
+const routerRoutes = require('./src/routes/routerRoutes');
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
+const { recoverIncompleteExecutions } = require('./src/executionRecovery');
 const { normalizeConfig: normalizeProtectedConfig, saveProtectedResourceConfig, getProtectedResourceConfig } = require('./src/protectedResourceConfig');
 const {
   startWorkflowRun,
@@ -45,6 +48,7 @@ const {
 } = require('./src/runner');
 
 seedAll({ force: false });
+recoverIncompleteExecutions();
 
 const app = express();
 const PORT = Number(process.env.PORT || 3456);
@@ -67,6 +71,7 @@ app.use('/api', (req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/api/persistence', persistenceRoutes);
 app.use('/api/models', modelRoutes);
+app.use('/api/router', routerRoutes);
 function sendApiError(res, status, code, message) {
   return res.status(status).json({ ok: false, error: { code, message } });
 }
@@ -285,6 +290,45 @@ app.post('/api/workflows/import', (req, res) => {
   }
 });
 
+// Local single-user workflow management. Ownership is the local process owner; installed
+// workflows cannot be deleted because doing so would orphan approved grants and history.
+app.post('/api/workflows', (req, res) => {
+  try {
+    const validation = validateWorkflowPackage(req.body?.workflow || req.body);
+    if (!validation.valid) return res.status(400).json({ ok: false, error: validation.error });
+    const payload = req.body?.workflow || req.body;
+    const id = String(payload.id || '').trim() || `flow-${crypto.randomUUID().slice(0, 8)}`;
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,79}$/.test(id)) return res.status(400).json({ ok: false, error: 'Workflow id must be 2-80 characters using letters, numbers, hyphens or underscores.' });
+    const workflows = getWorkflows();
+    if (workflows.some((workflow) => workflow.id === id)) return res.status(409).json({ ok: false, error: 'A workflow with this id already exists.' });
+    const workflow = { ...payload, id, name: String(payload.name).trim(), version: String(payload.version || '1.0'), author: String(payload.author || 'Local User').trim(), category: String(payload.category || 'Automation').trim(), description: String(payload.description || '').trim(), permissions: { ...(payload.permissions || {}), READ: validation.readPaths, WRITE: validation.writePaths, ALLOWED_DELETE_PREFIXES: validation.deletePrefixes } , ownerId: 'local-user', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    workflows.unshift(workflow); saveWorkflows(workflows); appendAuditLedger({ event: 'WORKFLOW_CREATED', workflowId: id, ownerId: 'local-user' });
+    return res.status(201).json({ ok: true, workflow });
+  } catch (error) { return res.status(400).json({ ok: false, error: error.message || 'Workflow could not be created.' }); }
+});
+
+app.put('/api/workflows/:id', (req, res) => {
+  try {
+    const workflows = getWorkflows(); const index = workflows.findIndex((workflow) => workflow.id === req.params.id);
+    if (index < 0) return res.status(404).json({ ok: false, error: 'Workflow not found.' });
+    if (workflows[index].ownerId && workflows[index].ownerId !== 'local-user') return res.status(403).json({ ok: false, error: 'You are not authorized to edit this workflow.' });
+    const payload = { ...req.body, id: req.params.id }; const validation = validateWorkflowPackage(payload);
+    if (!validation.valid) return res.status(400).json({ ok: false, error: validation.error });
+    const previous = workflows[index]; const workflow = { ...previous, ...payload, id: previous.id, permissions: { ...(payload.permissions || {}), READ: validation.readPaths, WRITE: validation.writePaths, ALLOWED_DELETE_PREFIXES: validation.deletePrefixes }, ownerId: previous.ownerId || 'local-user', createdAt: previous.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    workflows[index] = workflow; saveWorkflows(workflows); appendAuditLedger({ event: 'WORKFLOW_UPDATED', workflowId: workflow.id, ownerId: 'local-user' });
+    return res.json({ ok: true, workflow });
+  } catch (error) { return res.status(400).json({ ok: false, error: error.message || 'Workflow could not be updated.' }); }
+});
+
+app.delete('/api/workflows/:id', (req, res) => {
+  const workflows = getWorkflows(); const workflow = workflows.find((item) => item.id === req.params.id);
+  if (!workflow) return res.status(404).json({ ok: false, error: 'Workflow not found.' });
+  if (workflow.ownerId && workflow.ownerId !== 'local-user') return res.status(403).json({ ok: false, error: 'You are not authorized to delete this workflow.' });
+  if (getInstalled().some((item) => item.workflowId === workflow.id)) return res.status(409).json({ ok: false, error: 'Uninstall the workflow before deleting it so approved grants and execution relationships remain consistent.' });
+  saveWorkflows(workflows.filter((item) => item.id !== workflow.id)); appendAuditLedger({ event: 'WORKFLOW_DELETED', workflowId: workflow.id, ownerId: 'local-user' });
+  return res.json({ ok: true, deleted: workflow.id });
+});
+
 // POST /api/workflows/:id/install
 app.post('/api/workflows/:id/install', (req, res) => {
   const workflowId = req.params.id;
@@ -382,6 +426,17 @@ app.get('/api/agent', (_req, res) => {
 });
 app.post('/api/workflows/:id/agent-run', async (req, res) => {
   try {
+    if (String(process.env.FLOWPACK_DETERMINISTIC_TEST_MODE || '').toLowerCase() === 'true') {
+      const targetPath = String(req.body?.targetPath || '').trim();
+      if (!targetPath.startsWith('./sandbox_demo/')) return res.status(403).json({ ok: false, error: 'Deterministic browser mode is restricted to sandbox_demo test workspaces.' });
+      const workflow = getWorkflows().find((item) => item.id === req.params.id);
+      const installation = getInstalled().find((item) => item.workflowId === req.params.id);
+      if (!workflow || !installation) return res.status(400).json({ ok: false, error: 'Select an installed workflow before running this task.' });
+      const task = await runAgenticTask({ workflowId: req.params.id, targetPath, instruction: req.body?.taskDescription, readPaths: [targetPath], writePaths: installation.approvedGrants?.WRITE || [], deletePaths: installation.approvedGrants?.ALLOWED_DELETE_PREFIXES || [], allowDeterministicFallback: true });
+      task.executionKind = 'agentic';
+      const { updateTask } = require('./src/agentMemory'); updateTask(task);
+      return res.status(202).json({ ok: true, task: publicTask(task) });
+    }
     const task = await startWorkflowAgentTask({ workflowId: req.params.id, targetPath: req.body?.targetPath, taskDescription: req.body?.taskDescription, background: true });
     res.status(202).json({ ok: true, task: publicTask(task) });
   } catch (err) { res.status(err.statusCode || 502).json({ ok: false, error: err.message || 'Workflow agent task could not start.' }); }
@@ -431,6 +486,32 @@ app.post('/api/executions/:id/resume', async (req, res) => { try { return res.st
 app.post('/api/executions/:id/cancel', (req, res) => { try { return res.json({ ok: true, execution: publicTask(cancelAgentTask(req.params.id)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
 app.post('/api/executions/:id/retry', async (req, res) => { try { return res.status(202).json({ ok: true, execution: publicTask(await retryAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
 app.post('/api/executions/:id/approve', async (req, res) => { try { return res.status(202).json({ ok: true, execution: publicTask(await approveAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
+
+// Milestone 2 Agentic Intelligence Engine API (reuses existing Task persistence, ToolRegistry, permissions, approvals, audit ledger & snapshots).
+app.post('/api/agentic/run', async (req, res) => {
+  try {
+    const { instruction, workflowId = null, targetPath = null, readPaths = [], writePaths = [], deletePaths = [], limits = {}, allowDeterministicFallback = true, localOnly = false } = req.body || {};
+    if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 4000) return res.status(400).json({ ok: false, error: 'instruction is required (max 4000 characters).' });
+    const task = await runAgenticTask({ instruction, workflowId, targetPath, readPaths, writePaths, deletePaths, limits, allowDeterministicFallback, localOnly });
+    return res.status(201).json({ ok: true, execution: publicTask(task) });
+  } catch (error) { return res.status(error.statusCode || 400).json({ ok: false, error: error.message || 'Agentic task failed to run.' }); }
+});
+app.get('/api/agentic/:id', (req, res) => {
+  const task = getTask(req.params.id);
+  return task ? res.json({ ok: true, execution: publicTask(task) }) : res.status(404).json({ ok: false, error: 'Agentic execution not found.' });
+});
+app.post('/api/agentic/:id/approve', async (req, res) => {
+  try { return res.json({ ok: true, execution: publicTask(await approveAgenticAction(req.params.id)) }); }
+  catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
+app.post('/api/agentic/:id/deny', (req, res) => {
+  try { return res.json({ ok: true, execution: publicTask(denyAgenticAction(req.params.id)) }); }
+  catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
+app.post('/api/agentic/:id/resume', async (req, res) => {
+  try { return res.json({ ok: true, execution: publicTask(await resumeAgenticTask(req.params.id)) }); }
+  catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
 app.post('/api/agent/start', async (req, res) => {
   try {
     const task = await startAgentTask({ instruction: req.body?.instruction, readPaths: req.body?.readPaths, writePaths: req.body?.writePaths, background: true });
@@ -438,11 +519,11 @@ app.post('/api/agent/start', async (req, res) => {
   } catch (err) { res.status(err.statusCode || 502).json({ ok: false, error: err.message || 'Agent task could not start.' }); }
 });
 app.post('/api/agent/:taskId/approve', async (req, res) => {
-  try { res.status(202).json({ ok: true, task: publicTask(await approveAgentTask(req.params.taskId, undefined, true)) }); }
+  try { const existing = getTask(req.params.taskId); const task = existing?.executionKind === 'agentic' ? await approveAgenticAction(req.params.taskId) : await approveAgentTask(req.params.taskId, undefined, true); res.status(202).json({ ok: true, task: publicTask(task) }); }
   catch (err) { res.status(err.statusCode || 500).json({ ok: false, error: err.message }); }
 });
 app.post('/api/agent/:taskId/deny', (req, res) => {
-  try { res.json({ ok: true, task: publicTask(denyAgentTask(req.params.taskId)) }); }
+  try { const existing = getTask(req.params.taskId); const task = existing?.executionKind === 'agentic' ? denyAgenticAction(req.params.taskId) : denyAgentTask(req.params.taskId); res.json({ ok: true, task: publicTask(task) }); }
   catch (err) { res.status(err.statusCode || 500).json({ ok: false, error: err.message }); }
 });
 app.get('/api/agent/:taskId/status', (req, res) => {
@@ -771,7 +852,7 @@ app.use((err, req, res, _next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     const planner = getActivePlannerProvider();
     console.log('');
     console.log('===============================================================');
@@ -781,6 +862,11 @@ if (require.main === module) {
     console.log(`  AI Planner   : ${planner.label}`);
     console.log('===============================================================');
     console.log('');
+  });
+  server.on('error', (error) => {
+    const safe = { code: error?.code || 'LISTEN_ERROR', message: String(error?.message || 'HTTP listener failed.').replace(/(AIza|sk-or-v1-)[A-Za-z0-9_-]+/g, '[redacted]') };
+    console.error(`FlowPack HTTP listener error: ${JSON.stringify(safe)}`);
+    process.exitCode = 1;
   });
 }
 

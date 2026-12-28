@@ -21,7 +21,17 @@ function updateTask(task, options = {}) {
 function getTask(id) { return getAgentTasks().find((task) => task.id === id) || null; }
 function publicTask(task) {
   if (!task) return null;
-  const { contents, grants, snapshotEntries, snapshotPersistedCount, pendingCalls, ...safe } = task;
+  const { contents, grants, snapshotEntries, snapshotPersistedCount, pendingCalls, _inspection, ...safe } = task;
+  if (safe.plan?.actions) {
+    safe.plan = {
+      ...safe.plan,
+      actions: safe.plan.actions.map((action) => {
+        const cleanParams = { ...(action.parameters || {}) };
+        for (const key of Object.keys(cleanParams)) if (/content|rows|values|text|cells/i.test(key)) cleanParams[key] = '[content omitted]';
+        return { ...action, parameters: cleanParams };
+      })
+    };
+  }
   if (safe.contextSnapshot) {
     safe.contextSnapshot = { ...safe.contextSnapshot };
     delete safe.contextSnapshot.fingerprintIndex;

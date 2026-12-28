@@ -10,7 +10,7 @@ const { Document, Packer, Paragraph, HeadingLevel, Table, TableRow, TableCell, W
 const { PDFParse } = require('pdf-parse');
 const { z } = require('zod');
 const { resolveDeclaredPath, resolveRealPath, SANDBOX_ROOT, WORKSPACE_ROOT, PROTECTED_OUTSIDE_DIR, isPathWithin, checkPathPermission, assertPathPermission } = require('./sandboxGuard');
-const { appendAuditLedger } = require('./storage');
+const { appendAuditLedger, appendRunSnapshotEntries } = require('./storage');
 const { withPathLocks } = require('./pathLocks');
 
 const MAX_READ_BYTES = 256 * 1024;
@@ -95,7 +95,17 @@ function preflightWrite(task, target, options = {}) {
   if (!result.allowed) throw new Error(result.reasonEn);
   return { resolved };
 }
-function snapshot(task, entry) { task.snapshotEntries.push(entry); }
+function snapshot(task, entry) {
+  task.snapshotEntries.push({ ...entry, actionId: task.currentActionId || null, recordedAt: new Date().toISOString() });
+  // Persist the pre-mutation state immediately. If the process dies during the
+  // subsequent write, recovery still has the original bytes and paths.
+  const from = Number(task.snapshotPersistedCount || 0);
+  const pending = task.snapshotEntries.slice(from);
+  if (pending.length && task.id) {
+    appendRunSnapshotEntries(task.id, pending);
+    task.snapshotPersistedCount = task.snapshotEntries.length;
+  }
+}
 function decodeUtf8(bytes) {
   if (bytes.includes(0)) throw new Error('Binary content is not supported.');
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
@@ -433,11 +443,21 @@ function createAgentTools(task) {
         const currentStat = await fs.promises.stat(check.resolved);
         if (currentStat.dev !== previousStat.dev || currentStat.ino !== previousStat.ino || currentStat.size !== previousStat.size || currentStat.mtimeMs !== previousStat.mtimeMs || !(await fs.promises.readFile(check.resolved)).equals(previous)) throw new Error('Destination changed after approval preflight; no output was written.');
       } else if (fs.existsSync(check.resolved)) throw new Error('Destination appeared after approval preflight; no output was written.');
+      // Persist the pre-mutation snapshot after the final preflight and before
+      // publishing the output to its protected destination.
+      recordFileWrite(task, check.resolved, bytes, previous);
       if (check.exists) await fs.promises.rename(tmp, check.resolved);
-      else { await fs.promises.link(tmp, check.resolved); await fs.promises.unlink(tmp); }
+      else {
+        try { await fs.promises.link(tmp, check.resolved); }
+        catch (linkErr) {
+          if (linkErr.code !== 'EPERM' && linkErr.code !== 'EXDEV') throw linkErr;
+          await fs.promises.copyFile(tmp, check.resolved, fs.constants.COPYFILE_EXCL);
+        }
+        await fs.promises.unlink(tmp);
+      }
       const verified = (await fs.promises.readFile(check.resolved)).equals(bytes);
       if (!verified) throw new Error('Generated report failed disk verification.');
-      recordFileWrite(task, check.resolved, bytes, previous); audit(task, 'generate_report', 'completed', rel(check.resolved));
+      audit(task, 'generate_report', 'completed', rel(check.resolved));
       return { path: rel(check.resolved), format: ext.slice(1), bytes: bytes.length, verified };
       } finally { if (fs.existsSync(tmp)) await fs.promises.unlink(tmp).catch(() => {}); }
       });
@@ -487,11 +507,19 @@ function createAgentTools(task) {
         const currentStat = await fs.promises.stat(check.resolved);
         if (currentStat.dev !== previousStat.dev || currentStat.ino !== previousStat.ino || currentStat.size !== previousStat.size || currentStat.mtimeMs !== previousStat.mtimeMs || !(await fs.promises.readFile(check.resolved)).equals(previous)) throw new Error('Destination changed while generating the spreadsheet; no output was written.');
       } else if (fs.existsSync(check.resolved)) throw new Error('Destination appeared while generating the spreadsheet; no output was written.');
+      recordFileWrite(task, check.resolved, bytes, previous);
       if (check.exists) await fs.promises.rename(tmp, check.resolved);
-      else { await fs.promises.link(tmp, check.resolved); await fs.promises.unlink(tmp); }
+      else {
+        try { await fs.promises.link(tmp, check.resolved); }
+        catch (linkErr) {
+          if (linkErr.code !== 'EPERM' && linkErr.code !== 'EXDEV') throw linkErr;
+          await fs.promises.copyFile(tmp, check.resolved, fs.constants.COPYFILE_EXCL);
+        }
+        await fs.promises.unlink(tmp);
+      }
       const verifyWorkbook = new ExcelJS.Workbook(); await verifyWorkbook.xlsx.load(await fs.promises.readFile(check.resolved));
       if (verifyWorkbook.worksheets.length !== args.sheets.length) throw new Error('Generated workbook failed worksheet verification.');
-      recordFileWrite(task, check.resolved, bytes, previous); audit(task, 'create_spreadsheet', 'completed', rel(check.resolved));
+      audit(task, 'create_spreadsheet', 'completed', rel(check.resolved));
       return { path: rel(check.resolved), bytes: bytes.length, worksheets: verifyWorkbook.worksheets.map((sheet) => sheet.name), verified: true };
       } finally { if (fs.existsSync(tmp)) await fs.promises.unlink(tmp).catch(() => {}); }
       });

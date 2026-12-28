@@ -75,6 +75,7 @@
     <!-- TAB 1: GALLERY (Default) -->
     <section id="view-gallery" class="view active">
       <div class="import-bar card">
+        <button class="btn btn-primary" id="btn-create-workflow" type="button">Create Workflow</button>
         <label for="import-file-picker" class="import-label">Import a workflow package</label>
         <input type="file" id="import-file-picker" accept=".json,application/json" />
         <button class="btn btn-primary" id="btn-import-workflow" type="button" disabled>Import Workflow</button>
@@ -96,6 +97,7 @@
         <div class="gallery-hint" id="gallery-hint">
           Synthetic local sandbox active (<code>./sandbox_demo/</code>)
         </div>
+        <label class="search-box" for="workflow-search-input"><span class="muted-label">Search</span><input id="workflow-search-input" type="search" placeholder="Search workflows..." autocomplete="off" /></label>
       </div>
 
       <div class="gallery-layout" id="gallery-layout">

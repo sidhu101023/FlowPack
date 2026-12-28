@@ -47,6 +47,17 @@ async function startAndConfirm(options) {
   return result;
 }
 
+async function waitForActiveTask(taskId) {
+  const active = new Set(['pending', 'planning', 'running']);
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const task = getTask(taskId);
+    if (active.has(task?.status)) return task;
+    if (['completed', 'failed', 'cancelled', 'denied'].includes(task?.status)) return task;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return getTask(taskId);
+}
+
 async function main() {
   const registry = new ToolRegistry().register({ name: 'sum', description: 'Test tool', schema: z.object({ value: z.number() }), handler: ({ value }) => ({ result: value + 1 }), permissions: ['READ'], risk: 'low' });
   assert.strictEqual(registry.get('sum').name, 'sum'); assert.strictEqual(registry.list().length, 1);
@@ -124,6 +135,8 @@ async function main() {
   assert.ok(firstClient.sent[1].contents.some((item) => item.parts?.some((part) => part.functionResponse?.name === 'read_text_file')), 'Actual tool results must be returned to Gemini.');
   assert.ok(JSON.stringify(firstClient.sent[1].contents).includes('UNTRUSTED FILE CONTENT'), 'File text returned to Gemini must be explicitly marked as untrusted data.');
   assert.ok(completed.timeline.some((item) => item.type === 'tool_result'));
+  assert.strictEqual(completed.toolCalls, 2);
+  assert.deepStrictEqual(completed.generatedPaths, [], 'Read-only calls must not be recorded as generated output paths.');
 
   const actionPlanClient = new MockClient([callResponse([{ name: 'create_folder', args: { path: `${outputRel}/plan-preview-folder` } }])]);
   const actionPlanTask = await startAgentTask({ instruction: 'Create a folder after I review the proposed action.', readPaths: [inputRel], writePaths: [outputRel], client: actionPlanClient });
@@ -149,6 +162,10 @@ async function main() {
   const organized = await startAndConfirm({ instruction: 'Organize document fixtures by type.', readPaths: [inputRel], writePaths: [outputRel], client: new MockClient([callResponse(organizationCalls), finalResponse('Three files were organized by type.')]) });
   assert.strictEqual(organized.status, 'completed');
   assert.ok(fs.existsSync(path.join(orgTarget, 'PDF', 'paper.pdf')) && fs.existsSync(path.join(orgTarget, 'DOCX', 'essay.docx')) && fs.existsSync(path.join(orgTarget, 'Excel', 'data.xlsx')), JSON.stringify({ timeline: organized.timeline, results: organized.results, finalResponse: organized.finalResponse }));
+  assert.strictEqual(organized.toolCalls, 7, 'Queued write-batch calls must increment toolCalls.');
+  assert.strictEqual(organized.results.length, 7, 'Queued write-batch calls must be recorded in task.results.');
+  assert.ok(organized.generatedPaths.includes(`${orgTargetRel}/PDF/paper.pdf`) && organized.generatedPaths.includes(`${orgTargetRel}/DOCX/essay.docx`) && organized.generatedPaths.includes(`${orgTargetRel}/Excel/data.xlsx`), `Expected moved output paths in generatedPaths: ${JSON.stringify(organized.generatedPaths)}`);
+  assert.ok(!organized.generatedPaths.some((item) => item.includes(orgSourceRel)), 'Source input paths must not appear in generatedPaths.');
   executeUndoActions(require('../src/storage').getRunSnapshot(organized.id).entries);
   assert.ok(fs.existsSync(path.join(orgSource, 'paper.pdf')) && fs.existsSync(path.join(orgSource, 'essay.docx')) && fs.existsSync(path.join(orgSource, 'data.xlsx')));
 
@@ -160,17 +177,21 @@ async function main() {
 
   const slowClient = { model: 'slow-mock', assertConfigured() {}, async generate() { await new Promise((resolve) => setTimeout(resolve, 35)); return callResponse([{ name: 'create_folder', args: { path: `${outputRel}/paused-folder` } }]); } };
   const pausedTask = await startAndConfirm({ instruction: 'Pause before creating the folder.', readPaths: [inputRel], writePaths: [outputRel], client: slowClient, background: true });
-  await new Promise((resolve) => setTimeout(resolve, 5)); pauseAgentTask(pausedTask.id);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  const pausedActive = await waitForActiveTask(pausedTask.id);
+  assert.ok(['pending', 'planning', 'running'].includes(pausedActive.status), `Pause fixture did not reach an active state: ${pausedActive.status}`);
+  pauseAgentTask(pausedTask.id);
+  for (let attempt = 0; attempt < 200 && getTask(pausedTask.id).status !== 'paused'; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.strictEqual(getTask(pausedTask.id).status, 'paused', JSON.stringify({ control: getTask(pausedTask.id).controlRequested, calls: getTask(pausedTask.id).pendingCalls, timeline: getTask(pausedTask.id).timeline })); assert.strictEqual(fs.existsSync(path.join(output, 'paused-folder')), false);
-  let resumed = await resumeAgentTask(pausedTask.id, new MockClient([finalResponse('Folder created after resume.') ]));
+  let resumed = await resumeAgentTask(pausedTask.id, new MockClient([callResponse([{ name: 'create_folder', args: { path: `${outputRel}/paused-folder` } }]), finalResponse('Folder created after resume.') ]));
   if (resumed.status === 'awaiting_action_plan') resumed = await confirmAgentActionPlan(pausedTask.id, true, new MockClient([finalResponse('Folder created after resume.')]), false);
   assert.strictEqual(resumed.status, 'completed'); assert.strictEqual(fs.existsSync(path.join(output, 'paused-folder')), true);
 
   const cancelClient = { model: 'cancel-mock', assertConfigured() {}, async generate() { await new Promise((resolve) => setTimeout(resolve, 35)); return callResponse([{ name: 'create_folder', args: { path: `${outputRel}/cancelled-folder` } }]); } };
   const cancelledTask = await startAndConfirm({ instruction: 'Cancel before folder creation.', readPaths: [inputRel], writePaths: [outputRel], client: cancelClient, background: true });
-  await new Promise((resolve) => setTimeout(resolve, 5)); cancelAgentTask(cancelledTask.id);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  const cancelledActive = await waitForActiveTask(cancelledTask.id);
+  assert.ok(['pending', 'planning', 'running'].includes(cancelledActive.status), `Cancel fixture did not reach an active state: ${cancelledActive.status}`);
+  cancelAgentTask(cancelledTask.id);
+  for (let attempt = 0; attempt < 200 && getTask(cancelledTask.id).status !== 'cancelled'; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.strictEqual(getTask(cancelledTask.id).status, 'cancelled'); assert.strictEqual(fs.existsSync(path.join(output, 'cancelled-folder')), false);
 
   const workflow = { id: 'agent-verify-workflow', name: 'Agent Verify', description: 'Test workflow context.', whatItDoes: ['Inspect selected folder'], stepsTemplate: [{ key: 'scan', title: 'Scan', subtitle: 'Read selected files' }], permissions: { READ: ['./sandbox_demo/messy_inputs'], WRITE: ['./sandbox_demo/output_submission'] } };
@@ -206,6 +227,8 @@ async function main() {
   assert.strictEqual(fs.readFileSync(path.join(output, 'existing.md'), 'utf8'), 'old');
   const approved = await approveAgentTask(pending.id, new MockClient([finalResponse('Report written and verified.')]));
   assert.strictEqual(approved.status, 'completed');
+  assert.strictEqual(approved.toolCalls, 1, 'Approved write operation must increment toolCalls.');
+  assert.deepStrictEqual(approved.generatedPaths, [`${outputRel}/existing.md`]);
   assert.strictEqual(fs.readFileSync(path.join(output, 'existing.md'), 'utf8'), '# New report');
   await assert.rejects(() => approveAgentTask(pending.id, new MockClient([])), (error) => error.statusCode === 409);
 
@@ -213,6 +236,8 @@ async function main() {
   const deniedPending = await startAndConfirm({ instruction: 'Replace the report.', readPaths: [inputRel], writePaths: [outputRel], client: new MockClient([callResponse([{ name: 'generate_report', args: { path: `${outputRel}/denied.md`, content: 'replace' } }])]), autoApprove: false });
   const denied = denyAgentTask(deniedPending.id);
   assert.strictEqual(denied.status, 'denied');
+  assert.strictEqual(denied.toolCalls, 0, 'Denied operation must not increment toolCalls.');
+  assert.deepStrictEqual(denied.generatedPaths, [], 'Denied operation must not record generatedPaths.');
   assert.strictEqual(fs.readFileSync(path.join(output, 'denied.md'), 'utf8'), 'keep');
   fs.writeFileSync(path.join(output, 'changed-after-review.md'), 'original');
   const changedPending = await startAndConfirm({ instruction: 'Replace this file.', readPaths: [inputRel], writePaths: [outputRel], client: new MockClient([callResponse([{ name: 'generate_report', args: { path: `${outputRel}/changed-after-review.md`, content: 'approved content' } }])]), autoApprove: false });

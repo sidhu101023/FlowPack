@@ -8,7 +8,7 @@ const { createAgentTools, recordPendingAuditFailures } = require('./agentTools')
 const { TOOL_INPUT_SCHEMAS } = require('./agentTools');
 const { ToolRegistry } = require('./toolRegistry');
 const { createTask, updateTask, getTask } = require('./agentMemory');
-const { appendAuditLedger, appendRunSnapshotEntries, getWorkflows, getInstalled, saveInstalled } = require('./storage');
+const { appendAuditLedger, appendRunSnapshotEntries, getWorkflows, getInstalled, getAgentTasks, saveInstalled } = require('./storage');
 const { resolveDeclaredPath, resolveRealPath, isPathWithin, checkPathPermission, checkExplicitActionPermission, defaultActionPermissions, SANDBOX_ROOT, WORKSPACE_ROOT, PROTECTED_OUTSIDE_DIR } = require('./sandboxGuard');
 const { buildContextSnapshot, refreshChangedContext, applyClarification } = require('./context/contextManager');
 const { validateContextToolCall } = require('./context/planValidator');
@@ -34,6 +34,16 @@ function createRegistry(handlers) {
 
 function failureResult(name, code, message) { return { success: false, tool: name, data: null, error: { code, message }, metadata: {} }; }
 function isWriteTool(registry, name) { return Boolean(registry.get(name)?.permissions?.some((permission) => ['write', 'create', 'move', 'copy', 'rename', 'delete', 'generate_document'].includes(permission))); }
+function recordGeneratedPaths(task, registry, name, result) {
+  if (!result?.success || result.data?.approval || !isWriteTool(registry, name) || name === 'delete_file') return;
+  const outputPaths = [
+    ...(result.data?.destination ? [result.data.destination] : result.data?.path ? [result.data.path] : []),
+    ...(Array.isArray(result.data?.operations) ? result.data.operations.map((item) => item?.destination) : []),
+    ...(Array.isArray(result.data?.paths) ? result.data.paths : [])
+  ].filter((value) => typeof value === 'string' && value.trim());
+  task.generatedPaths ||= [];
+  for (const value of outputPaths) if (!task.generatedPaths.includes(value)) task.generatedPaths.push(value);
+}
 async function executeTrustedTool(task, registry, name, args, approved = false) {
   if (task.workflowId) {
     const currentInstall = getInstalled().find((item) => item.workflowId === task.workflowId);
@@ -182,6 +192,9 @@ function resolveWorkflowTarget(targetInput) {
 async function startWorkflowAgentTask({ workflowId, targetPath, taskDescription, client = getClient(), background = false }) {
   if (typeof taskDescription !== 'string' || !taskDescription.trim() || taskDescription.length > 4000) throw Object.assign(new Error('Describe What Changes You Want is required (maximum 4000 characters).'), { statusCode: 400 });
   const workflow = getWorkflows().find((item) => item.id === workflowId);
+  const activeStatuses = new Set(['pending', 'planning', 'running', 'waiting_approval', 'awaiting_action_plan', 'awaiting_clarification', 'awaiting_plan_confirmation', 'paused']);
+  const duplicate = getAgentTasks().find((item) => item.workflowId === workflowId && item.targetPath === targetPath && activeStatuses.has(item.status));
+  if (duplicate) throw Object.assign(new Error(`This workflow is already running for the selected folder (execution ${duplicate.id}).`), { statusCode: 409 });
   const installation = getInstalled().find((item) => item.workflowId === workflowId);
   if (!workflow || !installation) throw Object.assign(new Error('Select an installed workflow before running this task.'), { statusCode: 400 });
   const grants = installation.approvedGrants || {};
@@ -273,8 +286,11 @@ async function continueAgent(taskId, client = getClient()) {
         }
         const result = await executeTrustedTool(task, registry, name, args, false);
         if (result.success && result.data?.approval) { task.pendingApproval = await createApprovalRecord(task, name, args, result.data.approval); task.pendingCalls = queued.slice(index + 1); task.pendingCallsApproved = queueApproved; task.status = 'waiting_approval'; addEvent(task, 'approval_required', 'An operation requires exact-action approval.', { approvalId: task.pendingApproval.approvalId, tool: name, risk: task.pendingApproval.risk, affectedCount: task.pendingApproval.affectedCount }); updateTask(task); return task; }
+        task.toolCalls = (task.toolCalls || 0) + 1;
+        task.currentStep = (task.currentStep || 0) + 1;
         task.results.push({ tool: name, args: safeArgs(args), result: safeToolResult(result), at: new Date().toISOString() });
-        if (result.success) task.failedCall = null; else task.failedCall = { name, args, errorCode: result.error?.code, at: new Date().toISOString() };
+        persistSnapshot(task);
+        if (result.success) { task.failedCall = null; recordGeneratedPaths(task, registry, name, result); } else task.failedCall = { name, args, errorCode: result.error?.code, at: new Date().toISOString() };
         task.contents.push({ role: 'user', parts: [{ functionResponse: { name, response: modelToolResponse(name, result) } }] });
         task.retrying = false;
         task.controlRequested = getTask(taskId)?.controlRequested || null;
@@ -291,6 +307,9 @@ async function continueAgent(taskId, client = getClient()) {
         task.changedPaths = [];
         task.contents.push({ role: 'user', parts: [{ text: `Workspace context was refreshed after relevant inputs changed. Replan using only this updated discovery. Do not repeat completed operations. Updated context summary: ${JSON.stringify(task.contextSnapshot.summary)}` }] });
         addEvent(task, 'context_refreshed', 'Relevant workspace paths changed; the affected context was rescanned before replanning.', { contextVersion: task.contextSnapshot.contextVersion });
+      }
+      if (task.iterations === Math.max(2, MAX_ITERATIONS - 2) && !(task.generatedPaths || []).length && !task.pendingActionPlan && (task.results || []).length > 0 && task.results.every((entry) => !isWriteTool(registry, entry.tool))) {
+        task.contents.push({ role: 'user', parts: [{ text: `You have only ${MAX_ITERATIONS - task.iterations + 1} turns left and have already inspected workspace files. Do NOT issue more redundant read-only calls. Propose the complete bounded write action plan now using the evidence already collected (all write operations will be reviewed before executing), or return a clear failure explanation if no valid plan is possible.` }] });
       }
       const response = await client.generate(task.contents, TOOL_DECLARATIONS);
       task.contents.push(response.content);
@@ -358,10 +377,7 @@ async function continueAgent(taskId, client = getClient()) {
         persistSnapshot(task);
         if (name === 'list_files' && Array.isArray(result.data?.files)) task.discoveredFiles.push(...result.data.files);
         if (!result.success) task.failedCall = { name, args, errorCode: result.error?.code, at: new Date().toISOString() };
-        if (result.success) {
-          const paths = [result.data?.path, result.data?.destination, ...(Array.isArray(result.data?.paths) ? result.data.paths : [])].filter((value) => typeof value === 'string');
-          for (const value of paths) if (!task.generatedPaths.includes(value)) task.generatedPaths.push(value);
-        }
+        if (result.success) recordGeneratedPaths(task, registry, name, result);
         addEvent(task, result.success ? 'tool_result' : 'tool_error', result.success ? `${name} completed and returned verified data.` : result.error?.message || `${name} failed.`, { tool: name, result: safeToolResult(result) });
         task.contents.push({ role: 'user', parts: [{ functionResponse: { name, response: modelToolResponse(name, result) } }] });
         task.currentTool = null; updateTask(task);
@@ -409,7 +425,7 @@ async function confirmAgentContext(taskId, rejectedMappings = [], client = getCl
   task.contextSnapshot.summary.mappings = task.contextSnapshot.adaptivePlan.mappings;
   task.contextSnapshot.summary.missing = task.contextSnapshot.adaptivePlan.missing;
   task.contextConfirmed = true; task.pendingContextConfirmation = false; task.status = 'pending';
-  task.contents.push({ role: 'user', parts: [{ text: `The user reviewed and confirmed this discovered workspace context. Rejected mappings have been removed. Use actual discovered paths only, respect all installed grants, and plan requested work from this context. Context summary: ${JSON.stringify(task.contextSnapshot.summary)}` }] });
+  task.contents.push({ role: 'user', parts: [{ text: `The user reviewed and confirmed this discovered workspace context. Rejected mappings have been removed. The workspace directory structure and supported-file metadata below were already scanned locally—do not waste a turn redundantly calling list_files unless you need to check a missing or changed path. If you need to read file contents for classification evidence, batch multiple independent read tool calls in the same turn rather than one file per turn. Once you have sufficient evidence, promptly propose the complete bounded write action plan (e.g., create_folder, copy_file, generate_report) using actual discovered paths only, respecting all installed grants, preserving originals, and avoiding overwrites. Context summary: ${JSON.stringify(task.contextSnapshot.summary)}` }] });
   addEvent(task, 'context_confirmed', `Workspace context was confirmed and sent to ${getProviderShortName(client)} for adaptive planning.`, { rejectedMappings: [...rejected] });
   updateTask(task);
   if (background) setImmediate(() => continueAgent(taskId, client).catch(() => {})); else await continueAgent(taskId, client);
@@ -458,9 +474,13 @@ async function approveAgentTask(taskId, client = getClient(), background = false
       throw Object.assign(new Error(binding.reason), { statusCode: 409 });
     }
     pending.status = 'approved'; pending.decisionAt = new Date().toISOString(); task.pendingApproval = null; task.status = 'running'; updateTask(task);
-    const result = await executeTrustedTool(task, createRegistry(tools), pending.tool, pending.args, true);
+    const approvalRegistry = createRegistry(tools);
+    const result = await executeTrustedTool(task, approvalRegistry, pending.tool, pending.args, true);
     if (!result.success || result.data?.approval) throw new Error(result.error?.message || 'Approval did not clear the pending permission check.');
+    task.toolCalls = (task.toolCalls || 0) + 1;
+    task.currentStep = (task.currentStep || 0) + 1;
     task.results.push({ tool: pending.tool, args: safeArgs(pending.args), result: safeToolResult(result), approved: true, at: new Date().toISOString() });
+    recordGeneratedPaths(task, approvalRegistry, pending.tool, result);
     persistSnapshot(task);
     task.contents.push({ role: 'user', parts: [{ functionResponse: { name: pending.tool, response: modelToolResponse(pending.tool, result) } }] });
     addEvent(task, 'approval_granted', 'Approved operation completed and verified.', { approvalId: pending.approvalId, tool: pending.tool, risk: pending.risk, result: safeToolResult(result) });
@@ -470,9 +490,12 @@ async function approveAgentTask(taskId, client = getClient(), background = false
         const call = queued[queueIndex];
         const name = String(call.name || ''), args = call.args || {};
         if (!TOOL_NAMES.has(name)) { const errorResult = { error: `Rejected invalid tool name: ${name}` }; task.contents.push({ role: 'user', parts: [{ functionResponse: { name, response: errorResult } }] }); continue; }
-        const next = await executeTrustedTool(task, createRegistry(tools), name, args, false);
+        const next = await executeTrustedTool(task, approvalRegistry, name, args, false);
         if (next.success && next.data?.approval) { task.pendingApproval = await createApprovalRecord(task, name, args, next.data.approval); task.pendingCalls = queued.slice(queueIndex + 1); task.pendingCallsApproved = true; task.status = 'waiting_approval'; addEvent(task, 'approval_required', 'An operation requires exact-action approval.', { approvalId: task.pendingApproval.approvalId, tool: name, risk: task.pendingApproval.risk, affectedCount: task.pendingApproval.affectedCount }); updateTask(task); return task; }
+        task.toolCalls = (task.toolCalls || 0) + 1;
+        task.currentStep = (task.currentStep || 0) + 1;
         task.results.push({ tool: name, args: safeArgs(args), result: safeToolResult(next), at: new Date().toISOString() });
+        if (next.success) recordGeneratedPaths(task, approvalRegistry, name, next);
         persistSnapshot(task);
         task.contents.push({ role: 'user', parts: [{ functionResponse: { name, response: modelToolResponse(name, next) } }] });
       }
