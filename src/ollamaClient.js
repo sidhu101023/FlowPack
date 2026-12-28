@@ -246,7 +246,7 @@ class OllamaClient {
     }
   }
 
-  async generate(contents, tools = []) {
+  async generate(contents, tools = [], options = {}) {
     this.assertConfigured();
     const messages = convertContentsToMessages(contents);
     const ollamaTools = convertToolDeclarations(tools);
@@ -258,6 +258,9 @@ class OllamaClient {
     if (ollamaTools.length) {
       requestBody.tools = ollamaTools;
     }
+    requestBody.options = {};
+    if (Number.isFinite(options.temperature)) requestBody.options.temperature = options.temperature;
+    if (Number.isInteger(options.maxTokens) && options.maxTokens > 0) requestBody.options.num_predict = options.maxTokens;
 
     const endpoint = `${this.baseUrl}/api/chat`;
     let lastError;
