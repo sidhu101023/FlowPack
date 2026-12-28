@@ -1,0 +1,32 @@
+# College Submission Organizer — Summary Report
+
+- **Run ID**: `run-c70eb2d0`
+- **Generated**: 2026-12-27T09:58:18.685Z
+- **Planner**: Offline Adaptive Planner (explicit)
+
+## Adaptive Discovery (EN)
+Scanned 19 files and prepared an offline mapping.
+
+## सारांश (मराठी)
+सँडबॉक्समधील फाइल्स यशस्वीरित्या व्यवस्थापित केल्या.
+
+## Normalized Files
+- `Random/COA_report.txt` -> `notes/COA_report.txt` (report)
+- `Random/c_chapter1.txt` -> `notes/c_chapter1.txt` (report)
+- `Random/empty_notes.txt` -> `notes/empty_notes.txt` (report)
+- `Random/Practical.xlsx` -> `notes/Practical.xlsx` (report)
+- `Random/Presentation (1).pptx` -> `notes/Presentation_(1).pptx` (report)
+- `Random/py_assi1.docx` -> `notes/py_assi1.docx` (report)
+- `Random/py_assi2.docx` -> `notes/py_assi2.docx` (report)
+- `Random/py_first_assignment.docx` -> `notes/py_first_assignment.docx` (report)
+- `Random/report.txt` -> `notes/report.txt` (report)
+- `Working/coa_notes.txt` -> `notes/coa_notes.txt` (report)
+- `Working/c_chapter1.txt` -> `notes/c_chapter1.txt` (report)
+- `Working/c_language_chapter2.txt` -> `notes/c_language_chapter2.txt` (report)
+- `Working/c_programming_notes.txt` -> `notes/c_programming_notes.txt` (report)
+- `Working/excel_notes.txt` -> `notes/excel_notes.txt` (report)
+- `Working/lab1_c.docx` -> `notes/lab1_c.docx` (report)
+- `Working/notes_latest.txt` -> `notes/notes_latest.txt` (report)
+- `Working/python_3.docx` -> `notes/python_3.docx` (report)
+- `Working/py_project.pptx` -> `notes/py_project.pptx` (report)
+- `Working/report1.txt` -> `notes/report1.txt` (report)

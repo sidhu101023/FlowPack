@@ -1,0 +1,52 @@
+# C Language – Chapter 02
+
+**Semester:** Second Semester
+**Subject:** C Programming
+**Topic:** Arrays, Functions and Pointers
+
+### 1. Arrays
+An array stores multiple values of the same data type.
+
+Example:
+
+```c
+int marks[5] = {70, 80, 65, 90, 75};
+```
+
+### 2. Functions
+Functions divide a program into reusable modules.
+
+Example:
+
+```c
+int add(int a, int b)
+{
+    return a + b;
+}
+```
+
+### 3. Pointers
+A pointer stores the memory address of another variable.
+
+Example:
+
+```c
+int a = 10;
+int *p = &a;
+```
+
+### 4. Strings
+A string is a collection of characters terminated by a null character.
+
+### 5. Structures
+Structures allow grouping different data types under one name.
+
+### Important Questions
+1. Define an array.
+2. Explain functions with examples.
+3. What is a pointer?
+4. Explain structures in C.
+5. Differentiate between arrays and pointers.
+
+**Subject:** C Language
+**Chapter:** 02

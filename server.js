@@ -769,7 +769,7 @@ app.use((err, req, res, _next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, '127.0.0.1', () => {
+  app.listen(PORT, '0.0.0.0', () => {
     const planner = getActivePlannerProvider();
     console.log('');
     console.log('===============================================================');

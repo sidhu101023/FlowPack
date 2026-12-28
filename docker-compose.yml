@@ -1,0 +1,29 @@
+﻿services:
+  flowpack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: flowpack-app
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+    environment:
+      PORT: 3456
+      APP_ENV: production
+      WORKSPACE_ROOT: user_workspace
+      OLLAMA_URL: http://flowpack-ollama:11434
+      OLLAMA_MODEL: qwen3:8b
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/app/data
+      - ./sandbox_demo:/app/sandbox_demo
+      - ./user_workspace:/app/user_workspace
+    networks:
+      - flowpack-network
+
+networks:
+  flowpack-network:
+    external: true
+    name: flowpack-network

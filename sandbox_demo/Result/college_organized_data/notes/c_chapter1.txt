@@ -1,0 +1,45 @@
+# C Programming – Chapter 01
+
+**Semester:** Second Semester
+**Subject:** C Language
+**Topic:** Introduction to C Programming
+
+### 1. Introduction
+C is a general-purpose procedural programming language developed by Dennis Ritchie.
+
+### 2. Features of C
+- Structured programming
+- Portable language
+- Fast execution
+- Rich library functions
+- Memory management capabilities
+
+### 3. Structure of a C Program
+
+```c
+#include <stdio.h>
+
+int main()
+{
+    printf("Hello World");
+    return 0;
+}
+```
+
+### 4. Basic Data Types
+- int
+- float
+- char
+- double
+
+### 5. Operators
+- Arithmetic operators
+- Relational operators
+- Logical operators
+- Assignment operators
+
+### 6. Control Statements
+Explain if, if-else, switch, and loops.
+
+### Conclusion
+C programming provides a foundation for understanding programming concepts and computer science.

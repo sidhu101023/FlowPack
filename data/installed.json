@@ -1,8 +1,8 @@
 [
   {
     "workflowId": "code-repo-setup",
-    "installedAt": "2026-12-25T00:27:08.539Z",
-    "lastRunAt": "2026-12-25T08:27:08.540Z",
+    "installedAt": "2026-12-27T17:46:26.247Z",
+    "lastRunAt": "2026-12-28T01:46:26.247Z",
     "status": "installed",
     "approvedGrants": {
       "READ": [
@@ -18,7 +18,7 @@
   },
   {
     "workflowId": "college-submission-organizer",
-    "installedAt": "2026-12-24T12:27:08.540Z",
+    "installedAt": "2026-12-27T05:46:26.247Z",
     "lastRunAt": null,
     "status": "installed",
     "approvedGrants": {
@@ -30,24 +30,13 @@
       ],
       "ALLOWED_DELETE_PREFIXES": [],
       "requireApprovalForOverwrite": true,
-      "requireApprovalForDelete": true,
-      "actionPermissions": {
-        "read": true,
-        "write": true,
-        "create": true,
-        "move": false,
-        "copy": true,
-        "delete": false,
-        "rename": false,
-        "execute_workflow": true,
-        "generate_document": true
-      }
+      "requireApprovalForDelete": true
     }
   },
   {
     "workflowId": "weekly-progress-report",
-    "installedAt": "2026-12-24T00:27:08.540Z",
-    "lastRunAt": "2026-12-25T16:56:33.617Z",
+    "installedAt": "2026-12-26T17:46:26.247Z",
+    "lastRunAt": null,
     "status": "installed",
     "approvedGrants": {
       "READ": [
