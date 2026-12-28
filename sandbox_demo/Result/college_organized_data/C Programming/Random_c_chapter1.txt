@@ -1,7 +1,7 @@
 # C Programming – Chapter 01
 
-**Semester:** Second Semester
-**Subject:** C Language
+**Semester:** Second Semester  
+**Subject:** C Language  
 **Topic:** Introduction to C Programming
 
 ### 1. Introduction

@@ -1,7 +1,7 @@
 # Computer Organization and Architecture – Practical Report
 
-**Semester:** Second Semester
-**Subject:** Computer Organization and Architecture
+**Semester:** Second Semester  
+**Subject:** Computer Organization and Architecture  
 **Report Type:** Academic Subject Report
 
 ## 1. Introduction

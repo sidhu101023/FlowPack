@@ -1,7 +1,7 @@
 # Academic Report – Digital Logic and Number Systems
 
-**Subject:** Computer Organization and Architecture
-**Semester:** Second Semester
+**Subject:** Computer Organization and Architecture  
+**Semester:** Second Semester  
 **Report Number:** 01
 
 ## 1. Binary Number System

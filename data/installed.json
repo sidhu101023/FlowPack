@@ -1,5 +1,33 @@
 [
   {
+    "workflowId": "synthetic-invoice-sorter",
+    "installedAt": "2026-12-28T14:40:32.513Z",
+    "lastRunAt": null,
+    "status": "installed",
+    "approvedGrants": {
+      "READ": [
+        "./sandbox_demo/messy_inputs"
+      ],
+      "WRITE": [
+        "./sandbox_demo/output_submission"
+      ],
+      "ALLOWED_DELETE_PREFIXES": [],
+      "requireApprovalForOverwrite": true,
+      "requireApprovalForDelete": true,
+      "actionPermissions": {
+        "read": true,
+        "write": true,
+        "create": true,
+        "move": false,
+        "copy": false,
+        "delete": false,
+        "rename": false,
+        "execute_workflow": true,
+        "generate_document": false
+      }
+    }
+  },
+  {
     "workflowId": "code-repo-setup",
     "installedAt": "2026-12-27T17:46:26.247Z",
     "lastRunAt": "2026-12-28T01:46:26.247Z",
@@ -23,14 +51,25 @@
     "status": "installed",
     "approvedGrants": {
       "READ": [
-        "./sandbox_demo/dummy_data/college_unorganized_data"
+        "./sandbox_demo/Dummy_data/college_unorganized_data"
       ],
       "WRITE": [
         "./sandbox_demo/Result/college_organized_data"
       ],
       "ALLOWED_DELETE_PREFIXES": [],
       "requireApprovalForOverwrite": true,
-      "requireApprovalForDelete": true
+      "requireApprovalForDelete": true,
+      "actionPermissions": {
+        "read": true,
+        "write": true,
+        "create": true,
+        "move": false,
+        "copy": true,
+        "delete": false,
+        "rename": false,
+        "execute_workflow": true,
+        "generate_document": true
+      }
     }
   },
   {

@@ -83,7 +83,7 @@
     ],
     "permissions": {
       "READ": [
-        "./sandbox_demo/dummy_data/college_unorganized_data"
+        "./sandbox_demo/Dummy_data/college_unorganized_data"
       ],
       "WRITE": [
         "./sandbox_demo/Result/college_organized_data"
@@ -92,7 +92,18 @@
       "blockedLabel": "All directories outside declared paths (including protected_outside/)",
       "approvalLabel": "Required for deleting or overwriting",
       "requireApprovalForOverwrite": true,
-      "requireApprovalForDelete": true
+      "requireApprovalForDelete": true,
+      "actionPermissions": {
+        "read": true,
+        "write": true,
+        "create": true,
+        "move": false,
+        "copy": true,
+        "delete": false,
+        "rename": false,
+        "execute_workflow": true,
+        "generate_document": true
+      }
     },
     "estimatedManualSeconds": 720,
     "sourceFile": "college_submission_organizer.flow.json",

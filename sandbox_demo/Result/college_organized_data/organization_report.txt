@@ -1,32 +1,53 @@
-# College Submission Organizer — Summary Report
+# College Submission Organization Report
 
-- **Run ID**: `run-c70eb2d0`
-- **Generated**: 2026-12-27T09:58:18.685Z
-- **Planner**: Offline Adaptive Planner (explicit)
+**Source Directory:** `./sandbox_demo/Dummy_data/college_unorganized_data`
+**Destination Directory:** `./sandbox_demo/Result/college_organized_data`
+**Date & Time:** 2026-12-28
 
-## Adaptive Discovery (EN)
-Scanned 19 files and prepared an offline mapping.
+---
 
-## सारांश (मराठी)
-सँडबॉक्समधील फाइल्स यशस्वीरित्या व्यवस्थापित केल्या.
+## Executive Summary
+This report summarizes the scanning, classification, and organization of 19 college assignment and note files across `Random` and `Working` subfolders. Original files remain completely unmodified and intact in the source directory.
 
-## Normalized Files
-- `Random/COA_report.txt` -> `notes/COA_report.txt` (report)
-- `Random/c_chapter1.txt` -> `notes/c_chapter1.txt` (report)
-- `Random/empty_notes.txt` -> `notes/empty_notes.txt` (report)
-- `Random/Practical.xlsx` -> `notes/Practical.xlsx` (report)
-- `Random/Presentation (1).pptx` -> `notes/Presentation_(1).pptx` (report)
-- `Random/py_assi1.docx` -> `notes/py_assi1.docx` (report)
-- `Random/py_assi2.docx` -> `notes/py_assi2.docx` (report)
-- `Random/py_first_assignment.docx` -> `notes/py_first_assignment.docx` (report)
-- `Random/report.txt` -> `notes/report.txt` (report)
-- `Working/coa_notes.txt` -> `notes/coa_notes.txt` (report)
-- `Working/c_chapter1.txt` -> `notes/c_chapter1.txt` (report)
-- `Working/c_language_chapter2.txt` -> `notes/c_language_chapter2.txt` (report)
-- `Working/c_programming_notes.txt` -> `notes/c_programming_notes.txt` (report)
-- `Working/excel_notes.txt` -> `notes/excel_notes.txt` (report)
-- `Working/lab1_c.docx` -> `notes/lab1_c.docx` (report)
-- `Working/notes_latest.txt` -> `notes/notes_latest.txt` (report)
-- `Working/python_3.docx` -> `notes/python_3.docx` (report)
-- `Working/py_project.pptx` -> `notes/py_project.pptx` (report)
-- `Working/report1.txt` -> `notes/report1.txt` (report)
+## Classification Breakdown
+- **COA (4 files):**
+  - `Random/COA_report.txt` -> `COA/Random_COA_report.txt`
+  - `Random/Presentation (1).pptx` -> `COA/Random_Presentation (1).pptx`
+  - `Working/coa_notes.txt` -> `COA/Working_coa_notes.txt`
+  - `Working/report1.txt` -> `COA/Working_report1.txt`
+- **C Programming (3 files):**
+  - `Random/c_chapter1.txt` -> `C Programming/Random_c_chapter1.txt`
+  - `Working/c_language_chapter2.txt` -> `C Programming/Working_c_language_chapter2.txt`
+  - `Working/c_programming_notes.txt` -> `C Programming/Working_c_programming_notes.txt`
+- **Python (3 files):**
+  - `Random/py_assi1.docx` -> `Python/Random_py_assi1.docx`
+  - `Random/py_assi2.docx` -> `Python/Random_py_assi2.docx`
+  - `Random/py_first_assignment.docx` -> `Python/Random_py_first_assignment.docx`
+- **Excel (2 files):**
+  - `Random/Practical.xlsx` -> `Excel/Random_Practical.xlsx`
+  - `Working/excel_notes.txt` -> `Excel/Working_excel_notes.txt`
+- **General Notes (1 file):**
+  - `Working/notes_latest.txt` -> `General Notes/Working_notes_latest.txt`
+- **Review Required / Empty Files (6 files):**
+  - `Random/empty_notes.txt` (0 bytes) -> `Review Required/Random_empty_notes.txt`
+  - `Random/report.txt` (0 bytes) -> `Review Required/Random_report.txt`
+  - `Working/c_chapter1.txt` (0 bytes) -> `Review Required/Working_c_chapter1.txt`
+  - `Working/lab1_c.docx` (0 bytes) -> `Review Required/Working_lab1_c.docx`
+  - `Working/python_3.docx` (0 bytes) -> `Review Required/Working_py_project.pptx` (Note: `Working/python_3.docx`)
+  - `Working/py_project.pptx` (0 bytes) -> `Review Required/Working_py_project.pptx`
+
+---
+
+## Duplicate & Ambiguity Analysis
+1. **Exact Duplicate Group (`dup-1-70cced3bef06`):**
+   - `Random/py_assi1.docx` (15,481 bytes, SHA-256: `70cced3bef06...`)
+   - `Random/py_first_assignment.docx` (15,481 bytes, SHA-256: `70cced3bef06...`)
+   - *Handling:* Both files were copied to the Python folder with prefixed filenames (`Random_py_assi1.docx` and `Random_py_first_assignment.docx`) so no data loss occurred.
+2. **Filename Collisions:**
+   - `c_chapter1.txt` appears in both `Random/` and `Working/`.
+   - *Handling:* Prefixed destination filenames (`Random_c_chapter1.txt` and `Review Required/Working_c_chapter1.txt`) prevented overwrite collisions.
+3. **Empty / 0-Byte Files:**
+   - 6 files sized 0 bytes were detected and isolated into the `Review Required` folder.
+
+---
+*Verified by FlowPack Filesystem Automation Agent.*
