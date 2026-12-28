@@ -1,0 +1,18 @@
+{
+  "ollama": {
+    "baseUrl": "",
+    "models": [
+      { "id": "local-qwen3-8b", "name": "Qwen3 8B", "modelName": "", "baseUrl": "", "enabled": true },
+      { "id": "local-qwen3-4b", "name": "Qwen3 4B", "modelName": "", "baseUrl": "", "enabled": true },
+      { "id": "local-llama-3.2-3b", "name": "Llama 3.2 3B", "modelName": "", "baseUrl": "", "enabled": true }
+    ]
+  },
+  "openrouter": {
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "models": [
+      { "id": "cloud-nemotron-ultra", "name": "NVIDIA Nemotron 3 Ultra", "modelName": "", "apiKeyEnv": "OPENROUTER_API_KEY_NEMOTRON_ULTRA", "enabled": true },
+      { "id": "cloud-gemma-26b", "name": "Google Gemma 4 26B A4B", "modelName": "", "apiKeyEnv": "OPENROUTER_API_KEY_GEMMA", "enabled": true },
+      { "id": "cloud-nemotron-lightning", "name": "NVIDIA Nemotron 3.5 Lightning", "modelName": "", "apiKeyEnv": "OPENROUTER_API_KEY_NEMOTRON_LIGHTNING", "enabled": true }
+    ]
+  }
+}

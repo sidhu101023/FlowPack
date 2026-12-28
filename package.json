@@ -9,7 +9,9 @@
     "seed": "node src/seed.js",
     "test": "node scripts/check-text-encoding.js && node tests/verify.js && node tests/security-verify.js && node tests/agent-verify.js && node tests/context-verify.js && node tests/persistence-verify.js",
     "test:gemini": "node tests/integration-gemini.js",
-    "test:encoding": "node scripts/check-text-encoding.js"
+    "test:encoding": "node scripts/check-text-encoding.js",
+    "test:providers": "node tests/providers/provider-unit.js",
+    "test:providers:live": "node tests/providers/provider-verify.js"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
