@@ -8,12 +8,28 @@ const { createAgentTools, recordPendingAuditFailures } = require('./agentTools')
 const { TOOL_INPUT_SCHEMAS } = require('./agentTools');
 const { ToolRegistry } = require('./toolRegistry');
 const { createTask, updateTask, getTask } = require('./agentMemory');
-const { appendAuditLedger, appendRunSnapshotEntries, getWorkflows, getInstalled, saveInstalled } = require('./storage');
+const { appendAuditLedger, appendRunSnapshotEntries, getWorkflows, getInstalled, saveInstalled, getAgentTasks } = require('./storage');
+const { withStateLocks } = require('./pathLocks');
 const { resolveDeclaredPath, resolveRealPath, isPathWithin, checkPathPermission, checkExplicitActionPermission, defaultActionPermissions, SANDBOX_ROOT, WORKSPACE_ROOT, PROTECTED_OUTSIDE_DIR } = require('./sandboxGuard');
-const { buildContextSnapshot, refreshChangedContext, applyClarification } = require('./context/contextManager');
+const { buildContextSnapshot, detectInputChanges, refreshChangedContext, applyClarification } = require('./context/contextManager');
 const { validateContextToolCall } = require('./context/planValidator');
+const { generateCollegeSubmissionPlan } = require('./planning/collegeSubmissionPlanner');
+const {
+  validateCollegeOrganizationPlan,
+  computePlanFingerprint,
+  computeApprovalFingerprint,
+  buildApprovedOperationSnapshot,
+  verifyApprovedOperationsMatch
+} = require('./planning/collegePlanValidator');
 const { classifyOperation, operationPaths } = require('./riskPolicy');
 const { fingerprintFile } = require('./context/workspaceScanner');
+const {
+  startCollegeExecution,
+  cancelCollegeExecution,
+  reconcileOrganizationExecution,
+  keepOrganizationExecution,
+  undoOrganizationExecution,
+} = require('./execution/collegePlanExecutor');
 
 const MAX_ITERATIONS = Number(process.env.AGENT_MAX_REPLANS || process.env.AGENT_MAX_ITERATIONS || 64);
 const MAX_TOOL_CALLS = Number(process.env.AGENT_MAX_TOOL_CALLS || 40);
@@ -221,6 +237,33 @@ async function startWorkflowAgentTask({ workflowId, targetPath, taskDescription,
   });
 }
 
+function buildPlannerCompletenessMetadata(summary = {}) {
+  return {
+    scanComplete: Boolean(summary.scanComplete),
+    scanIncomplete: Boolean(summary.scanIncomplete),
+    scanTruncated: Boolean(summary.scanTruncated),
+    scanCompletionReason: summary.scanCompletionReason || (summary.scanIncomplete ? 'SCAN_ERROR' : 'COMPLETE'),
+    scanWarnings: Array.isArray(summary.scanWarnings) ? summary.scanWarnings : [],
+    duplicateAnalysisComplete: summary.duplicateAnalysisComplete !== false,
+    duplicateAnalysisWarning: summary.duplicateAnalysisWarning || null,
+    hashingComplete: summary.hashingComplete !== false,
+    hashingIncompleteCount: Array.isArray(summary.hashingIncompleteFiles) ? summary.hashingIncompleteFiles.length : 0,
+    hashingWarnings: Array.isArray(summary.hashingWarnings) ? summary.hashingWarnings : [],
+    contentAnalysisComplete: summary.contentAnalysisComplete !== false,
+    contentAnalysisLimited: Boolean(summary.contentAnalysisLimited),
+    contentAnalysisLimit: summary.contentAnalysisLimit ?? 100,
+    contentFilesAnalyzed: summary.contentFilesAnalyzed ?? 0,
+    contentFilesSkipped: summary.contentFilesSkipped ?? 0,
+    summaryTruncated: Boolean(summary.summaryTruncated),
+    sectionTruncation: summary.sectionTruncation || {}
+  };
+}
+
+function buildPlannerContextPrompt(summary, leadText) {
+  const completeness = buildPlannerCompletenessMetadata(summary);
+  return `${leadText} Completeness metadata: ${JSON.stringify(completeness)}. IMPORTANT: Do NOT assume this workspace inventory, duplicate list, or file summary is complete whenever scanIncomplete, !hashingComplete, contentAnalysisLimited, or summaryTruncated is true; respect skipped or unhashed files and truncation metadata before making planning conclusions. Context summary: ${JSON.stringify(summary)}`;
+}
+
 async function continueAgent(taskId, client = getClient()) {
   if (activeTasks.has(taskId)) return getTask(taskId);
   activeTasks.add(taskId);
@@ -232,13 +275,28 @@ async function continueAgent(taskId, client = getClient()) {
     if (!task.contextSnapshot) {
       task.status = 'planning'; updateTask(task);
       task.contextSnapshot = await buildContextSnapshot(task);
-      addEvent(task, 'context_discovered', `Scanned ${task.contextSnapshot.counts.files} file(s) and ${task.contextSnapshot.counts.folders} folder(s) in the authorized workspace.`, { contextVersion: task.contextSnapshot.contextVersion, counts: task.contextSnapshot.counts });
+      const discoveredMeta = {
+        contextVersion: task.contextSnapshot.contextVersion,
+        counts: task.contextSnapshot.counts,
+        scanComplete: task.contextSnapshot.scanComplete,
+        scanIncomplete: task.contextSnapshot.scanIncomplete,
+        scanCompletionReason: task.contextSnapshot.scanCompletionReason,
+        contentAnalysisLimited: task.contextSnapshot.contentAnalysisLimited
+      };
+      addEvent(task, 'context_discovered', `Scanned ${task.contextSnapshot.counts.files} file(s) and ${task.contextSnapshot.counts.folders} folder(s) in the authorized workspace.`, discoveredMeta);
+      if (task.contextSnapshot.scanIncomplete) {
+        task.status = 'awaiting_plan_confirmation';
+        task.pendingContextConfirmation = false;
+        task.pendingContextRescan = true;
+        addEvent(task, 'context_incomplete', `Workspace scan was incomplete (${task.contextSnapshot.scanCompletionReason}). Rescan the workspace before confirming context.`, discoveredMeta);
+        updateTask(task); return task;
+      }
       if (task.contextSnapshot.adaptivePlan.ambiguous.length) {
         task.status = 'awaiting_clarification';
         task.pendingClarification = task.contextSnapshot.adaptivePlan.ambiguous[0];
         updateTask(task); return task;
       }
-      task.status = 'awaiting_plan_confirmation'; task.pendingContextConfirmation = true;
+      task.status = 'awaiting_plan_confirmation'; task.pendingContextConfirmation = true; task.pendingContextRescan = false;
       addEvent(task, 'plan_preview_ready', 'Workspace context and proposed mappings are ready for review.');
       updateTask(task); return task;
     }
@@ -289,7 +347,7 @@ async function continueAgent(taskId, client = getClient()) {
       if (task.contextStale) {
         task.contextSnapshot = await refreshChangedContext(task, task.changedPaths || []);
         task.changedPaths = [];
-        task.contents.push({ role: 'user', parts: [{ text: `Workspace context was refreshed after relevant inputs changed. Replan using only this updated discovery. Do not repeat completed operations. Updated context summary: ${JSON.stringify(task.contextSnapshot.summary)}` }] });
+        task.contents.push({ role: 'user', parts: [{ text: buildPlannerContextPrompt(task.contextSnapshot.summary, 'Workspace context was refreshed after relevant inputs changed. Replan using only this updated discovery. Do not repeat completed operations.') }] });
         addEvent(task, 'context_refreshed', 'Relevant workspace paths changed; the affected context was rescanned before replanning.', { contextVersion: task.contextSnapshot.contextVersion });
       }
       const response = await client.generate(task.contents, TOOL_DECLARATIONS);
@@ -399,6 +457,12 @@ async function answerAgentClarification(taskId, answer, client = getClient(), ba
 async function confirmAgentContext(taskId, rejectedMappings = [], client = getClient(), background = false) {
   const task = getTask(taskId); if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
   if (task.status !== 'awaiting_plan_confirmation' || !task.contextSnapshot) throw Object.assign(new Error('This execution is not waiting for context confirmation.'), { statusCode: 409 });
+  if (task.contextSnapshot.scanIncomplete || task.contextSnapshot.summary?.scanIncomplete) {
+    throw Object.assign(
+      new Error(`Workspace discovery is incomplete (${task.contextSnapshot.scanCompletionReason || 'INCOMPLETE'}). Rescan the workspace before confirming context for planning.`),
+      { statusCode: 409 }
+    );
+  }
   if (!Array.isArray(rejectedMappings) || rejectedMappings.length > 40 || rejectedMappings.some((item) => typeof item !== 'string')) throw Object.assign(new Error('rejectedMappings must be an array of source paths.'), { statusCode: 400 });
   const rejected = new Set(rejectedMappings);
   const mappings = task.contextSnapshot.adaptivePlan.mappings;
@@ -408,12 +472,463 @@ async function confirmAgentContext(taskId, rejectedMappings = [], client = getCl
   task.contextSnapshot.adaptivePlan.missing.push(...rejectedItems.map((mapping) => ({ expected: mapping.expected, status: 'rejected', reason: `The proposed source ${mapping.sourcePath} was rejected by the user.` })));
   task.contextSnapshot.summary.mappings = task.contextSnapshot.adaptivePlan.mappings;
   task.contextSnapshot.summary.missing = task.contextSnapshot.adaptivePlan.missing;
-  task.contextConfirmed = true; task.pendingContextConfirmation = false; task.status = 'pending';
-  task.contents.push({ role: 'user', parts: [{ text: `The user reviewed and confirmed this discovered workspace context. Rejected mappings have been removed. Use actual discovered paths only, respect all installed grants, and plan requested work from this context. Context summary: ${JSON.stringify(task.contextSnapshot.summary)}` }] });
-  addEvent(task, 'context_confirmed', `Workspace context was confirmed and sent to ${getProviderShortName(client)} for adaptive planning.`, { rejectedMappings: [...rejected] });
+  task.contextConfirmed = true; task.pendingContextConfirmation = false; task.pendingContextRescan = false; task.status = 'pending';
+  task.contents.push({ role: 'user', parts: [{ text: buildPlannerContextPrompt(task.contextSnapshot.summary, 'The user reviewed and confirmed this discovered workspace context. Rejected mappings have been removed. Use actual discovered paths only, respect all installed grants, and plan requested work from this context.') }] });
+  addEvent(task, 'context_confirmed', `Workspace context was confirmed and sent to ${getProviderShortName(client)} for adaptive planning.`, { rejectedMappings: [...rejected], completeness: buildPlannerCompletenessMetadata(task.contextSnapshot.summary) });
   updateTask(task);
   if (background) setImmediate(() => continueAgent(taskId, client).catch(() => {})); else await continueAgent(taskId, client);
   return getTask(taskId);
+}
+
+async function withTaskStateLocks(taskId, fn) {
+  const initialTask = getTask(taskId);
+  const keys = [
+    initialTask?.workflowId ? `workflow:${initialTask.workflowId}` : null,
+    `execution:${taskId}`
+  ].filter(Boolean);
+  return withStateLocks(keys, fn);
+}
+
+async function rescanAgentContext(taskId, options = {}) {
+  return withTaskStateLocks(taskId, async () => {
+    const task = getTask(taskId);
+    if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
+    if (!['awaiting_plan_confirmation', 'awaiting_clarification'].includes(task.status)) {
+      throw Object.assign(new Error('Workspace rescan is only available while reviewing or clarifying context.'), { statusCode: 409 });
+    }
+    if (task.planApproval && ['approved', 'pending'].includes(task.planApproval.status)) {
+      task.planApproval = {
+        ...task.planApproval,
+        status: 'invalidated',
+        invalidatedAt: new Date().toISOString(),
+        invalidationReason: 'Workspace rescanned.',
+        affectedExecutionId: task.id,
+        affectedPlanId: task.planApproval.approvedPlanId || task.organizationPlan?.validatedPlan?.planId || null
+      };
+      addEvent(task, 'plan_approval_invalidated', 'Previous organization plan approval was invalidated because the workspace was rescanned.', {
+        affectedExecutionId: task.id,
+        affectedPlanId: task.planApproval.affectedPlanId,
+        approvedPlanId: task.planApproval.approvedPlanId,
+        planFingerprint: task.planApproval.planFingerprint,
+        approvalFingerprint: task.planApproval.approvalFingerprint || null,
+        reason: 'Workspace rescanned.'
+      });
+    }
+    task.contextConfirmed = false;
+    task.organizationPlan = null;
+    task.pendingPlanReview = false;
+    task.contextSnapshot = await buildContextSnapshot(task, options);
+    const rescanMeta = {
+      contextVersion: task.contextSnapshot.contextVersion,
+      counts: task.contextSnapshot.counts,
+      scanComplete: task.contextSnapshot.scanComplete,
+      scanIncomplete: task.contextSnapshot.scanIncomplete,
+      scanCompletionReason: task.contextSnapshot.scanCompletionReason
+    };
+    if (task.contextSnapshot.scanIncomplete) {
+      task.status = 'awaiting_plan_confirmation';
+      task.pendingContextConfirmation = false;
+      task.pendingContextRescan = true;
+      task.pendingClarification = null;
+      addEvent(task, 'context_incomplete', `Workspace rescan remained incomplete (${task.contextSnapshot.scanCompletionReason}).`, rescanMeta);
+    } else if (task.contextSnapshot.adaptivePlan.ambiguous.length) {
+      task.status = 'awaiting_clarification';
+      task.pendingClarification = task.contextSnapshot.adaptivePlan.ambiguous[0];
+      task.pendingContextConfirmation = false;
+      task.pendingContextRescan = false;
+      addEvent(task, 'context_rescanned', 'Workspace rescan completed and requires clarification.', rescanMeta);
+    } else {
+      task.status = 'awaiting_plan_confirmation';
+      task.pendingClarification = null;
+      task.pendingContextConfirmation = true;
+      task.pendingContextRescan = false;
+      addEvent(task, 'context_rescanned', 'Workspace rescan completed cleanly and is ready for review.', rescanMeta);
+    }
+    updateTask(task);
+    return getTask(taskId);
+  });
+}
+
+function resolveLiveGrantsForTask(task) {
+  if (task?.workflowId) {
+    const install = getInstalled().find((item) => item.workflowId === task.workflowId);
+    if (install?.approvedGrants) return install.approvedGrants;
+  }
+  return task?.grants || {};
+}
+
+async function verifyTaskPlanIntegrity(task) {
+  if (!task?.organizationPlan?.validatedPlan) {
+    return { valid: false, revalidated: null, currentFingerprint: null, currentApprovalFingerprint: null, diskChanges: [], reason: 'No validated organization plan exists for this execution.' };
+  }
+  const liveGrants = resolveLiveGrantsForTask(task);
+  const revalidated = validateCollegeOrganizationPlan({
+    plan: task.organizationPlan.plan,
+    contextSnapshot: task.contextSnapshot,
+    grants: liveGrants,
+    outputRoot: task.organizationPlan.validatedPlan.outputRoot,
+    planId: task.organizationPlan.validatedPlan.planId
+  });
+  const currentFingerprint = computePlanFingerprint({
+    executionId: task.id,
+    workflowId: task.workflowId || null,
+    validatedPlan: revalidated,
+    contextSnapshot: task.contextSnapshot,
+    grants: liveGrants
+  });
+  const diskChanges = await detectInputChanges(task, (task.contextSnapshot?.files || []).map((f) => f.path));
+
+  let driftReason = null;
+  let currentApprovalFingerprint = null;
+  const approvalStatus = task.planApproval?.status;
+
+  if (approvalStatus === 'approved' || approvalStatus === 'pending') {
+    if (!revalidated.outputRootValidation?.valid) {
+      driftReason = revalidated.outputRootValidation?.reason || 'Destination output root failed validation.';
+    } else if (!revalidated.permissionValidation.valid) {
+      driftReason = 'Workflow permissions changed or no longer authorize the plan.';
+    } else if (diskChanges.length > 0) {
+      driftReason = `Source file(s) changed on disk after context scan (${diskChanges[0].path}: ${diskChanges[0].reason}).`;
+    } else if (task.planApproval.approvedPlanId !== revalidated.planId || task.planApproval.planFingerprint !== currentFingerprint) {
+      driftReason = 'Plan operations, completeness, execution binding, context, or permissions changed.';
+    } else if (approvalStatus === 'approved') {
+      const opMatch = verifyApprovedOperationsMatch(task.planApproval.approvedOperations, revalidated.operations);
+      if (!opMatch.matches) {
+        driftReason = `Stored approvedOperations failed integrity comparison: ${opMatch.reason}`;
+      } else {
+        currentApprovalFingerprint = computeApprovalFingerprint({
+          approvalId: task.planApproval.approvalId,
+          approvedPlanId: revalidated.planId,
+          planFingerprint: currentFingerprint,
+          executionId: task.id,
+          workflowId: task.workflowId || null,
+          approvedOperations: task.planApproval.approvedOperations,
+          grants: liveGrants
+        });
+        if (task.planApproval.approvalFingerprint !== currentApprovalFingerprint) {
+          driftReason = 'Stored approval authorization fingerprint mismatch.';
+        } else if (!revalidated.valid || !revalidated.canApprove) {
+          driftReason = revalidated.blockingConditions[0]?.message || 'Validated plan now has unresolved blocking conditions.';
+        }
+      }
+    }
+
+    if (driftReason) {
+      const affectedPlanId = task.planApproval.approvedPlanId || revalidated.planId;
+      task.planApproval = {
+        ...task.planApproval,
+        status: 'invalidated',
+        invalidatedAt: new Date().toISOString(),
+        invalidationReason: driftReason,
+        affectedExecutionId: task.id,
+        affectedPlanId
+      };
+      addEvent(task, 'plan_approval_invalidated', `Organization plan ${approvalStatus} state was invalidated: ${driftReason}`, {
+        affectedExecutionId: task.id,
+        affectedPlanId,
+        approvedPlanId: affectedPlanId,
+        planFingerprint: task.planApproval.planFingerprint,
+        approvalFingerprint: task.planApproval.approvalFingerprint || null,
+        reason: driftReason
+      });
+    }
+  }
+
+  task.organizationPlan = {
+    ...task.organizationPlan,
+    validatedPlan: revalidated,
+    planFingerprint: currentFingerprint
+  };
+  updateTask(task);
+
+  return {
+    valid: Boolean(revalidated.valid && revalidated.canApprove && diskChanges.length === 0 && !driftReason && task.planApproval?.status !== 'invalidated'),
+    revalidated,
+    currentFingerprint,
+    currentApprovalFingerprint,
+    diskChanges,
+    reason: driftReason || revalidated.blockingConditions[0]?.message || null
+  };
+}
+
+async function generateWorkflowPlanPreview(taskId, client = getClient()) {
+  return withTaskStateLocks(taskId, async () => {
+    const task = getTask(taskId);
+    if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
+    if (!task.contextSnapshot) throw Object.assign(new Error('Workspace context must be scanned before generating an organization plan.'), { statusCode: 409 });
+
+    if (task.planApproval && ['approved', 'pending'].includes(task.planApproval.status)) {
+      const affectedPlanId = task.planApproval.approvedPlanId || task.organizationPlan?.validatedPlan?.planId || null;
+      task.planApproval = {
+        ...task.planApproval,
+        status: 'invalidated',
+        invalidatedAt: new Date().toISOString(),
+        invalidationReason: 'Organization plan regenerated.',
+        affectedExecutionId: task.id,
+        affectedPlanId
+      };
+      addEvent(task, 'plan_approval_invalidated', 'Previous organization plan state was invalidated because a new plan was generated.', {
+        affectedExecutionId: task.id,
+        affectedPlanId,
+        approvedPlanId: affectedPlanId,
+        planFingerprint: task.planApproval.planFingerprint,
+        reason: 'Organization plan regenerated.'
+      });
+    }
+
+    const planResult = await generateCollegeSubmissionPlan({
+      contextSnapshot: task.contextSnapshot,
+      taskContext: task.taskContext || {},
+      client
+    });
+
+    if (planResult.blocked) {
+      task.organizationPlan = planResult;
+      task.pendingPlanReview = false;
+      task.planApproval = null;
+      addEvent(task, 'plan_blocked_incomplete_scan', planResult.message, {
+        reason: planResult.reason,
+        completeness: planResult.completeness
+      });
+      updateTask(task);
+      return { task: getTask(taskId), planResult };
+    }
+
+    const liveGrants = resolveLiveGrantsForTask(task);
+    const validatedPlan = validateCollegeOrganizationPlan({
+      plan: planResult.plan,
+      contextSnapshot: task.contextSnapshot,
+      grants: liveGrants,
+      outputRoot: task.taskContext?.outputTarget ?? liveGrants?.WRITE?.[0] ?? ''
+    });
+    const planFingerprint = computePlanFingerprint({
+      executionId: task.id,
+      workflowId: task.workflowId || null,
+      validatedPlan,
+      contextSnapshot: task.contextSnapshot,
+      grants: liveGrants
+    });
+
+    planResult.validatedPlan = validatedPlan;
+    planResult.planFingerprint = planFingerprint;
+    task.organizationPlan = planResult;
+    task.pendingPlanReview = true;
+    task.planApproval = {
+      approvalId: crypto.randomUUID(),
+      approvedPlanId: validatedPlan.planId,
+      planFingerprint,
+      approvalFingerprint: null,
+      status: 'pending',
+      requestedAt: new Date().toISOString(),
+      approvedAt: null,
+      rejectedAt: null,
+      invalidatedAt: null,
+      invalidationReason: null,
+      affectedExecutionId: task.id,
+      affectedPlanId: validatedPlan.planId,
+      decisionReason: null,
+      approvedOperations: null
+    };
+
+    addEvent(task, 'plan_generated', 'Gemini organization plan generated (no filesystem operations executed).', {
+      planId: validatedPlan.planId,
+      counts: validatedPlan.counts
+    });
+    addEvent(task, 'plan_validated', `Organization plan validated (${validatedPlan.counts.copyCount} copy, ${validatedPlan.counts.reviewCount} review, ${validatedPlan.counts.skippedCount} skip, ${validatedPlan.counts.notProposedCount} not proposed, ${validatedPlan.collisions.length} collision(s)).`, {
+      planId: validatedPlan.planId,
+      valid: validatedPlan.valid,
+      canApprove: validatedPlan.canApprove,
+      outputRootValid: validatedPlan.outputRootValidation?.valid,
+      permissionValid: validatedPlan.permissionValidation.valid,
+      batchRisk: validatedPlan.riskValidation.batchRisk,
+      collisionCount: validatedPlan.collisions.length,
+      blockingCount: validatedPlan.blockingConditions.length
+    });
+    addEvent(task, 'plan_approval_requested', 'Explicit user approval requested for the validated organization plan.', {
+      planId: validatedPlan.planId,
+      planFingerprint,
+      canApprove: validatedPlan.canApprove
+    });
+
+    updateTask(task);
+    return { task: getTask(taskId), planResult: task.organizationPlan };
+  });
+}
+
+async function getValidatedOrganizationPlan(taskId) {
+  return withTaskStateLocks(taskId, async () => {
+    const task = getTask(taskId);
+    if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
+    if (!task.organizationPlan) throw Object.assign(new Error('No organization plan has been generated for this execution.'), { statusCode: 404 });
+    const integrity = task.organizationPlan.validatedPlan ? await verifyTaskPlanIntegrity(task) : null;
+    const fresh = getTask(taskId);
+    return { task: fresh, organizationPlan: fresh.organizationPlan, approval: fresh.planApproval || null, integrity };
+  });
+}
+
+async function approveValidatedOrganizationPlan(taskId, { approved, expectedPlanId = null, expectedPlanFingerprint = null, reason = null } = {}) {
+  if (typeof approved !== 'boolean') {
+    throw Object.assign(new Error('approved must be a boolean (true or false).'), { statusCode: 400 });
+  }
+  return withTaskStateLocks(taskId, async () => {
+    const task = getTask(taskId);
+    if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
+    if (!task.organizationPlan?.validatedPlan) {
+      throw Object.assign(new Error('No validated organization plan is available for approval.'), { statusCode: 409 });
+    }
+    if (task.planApproval?.status === 'invalidated') {
+      throw Object.assign(new Error(`Plan approval was invalidated: ${task.planApproval.invalidationReason || 'Plan state changed.'}`), { statusCode: 409 });
+    }
+
+    const integrity = await verifyTaskPlanIntegrity(task);
+    const validated = integrity.revalidated;
+    if (task.planApproval?.status === 'invalidated') {
+      throw Object.assign(new Error(`Plan approval was invalidated: ${task.planApproval.invalidationReason || 'Plan state changed.'}`), { statusCode: 409 });
+    }
+    if (expectedPlanId && expectedPlanId !== validated.planId) {
+      throw Object.assign(new Error('Submitted plan ID does not match the current validated plan.'), { statusCode: 409 });
+    }
+    if (expectedPlanFingerprint && expectedPlanFingerprint !== integrity.currentFingerprint) {
+      throw Object.assign(new Error('Submitted plan fingerprint is stale; review the updated validated plan before approving.'), { statusCode: 409 });
+    }
+
+    if (!approved) {
+      const decisionReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 300) : 'User rejected the validated organization plan.';
+      task.planApproval = {
+        ...(task.planApproval || {}),
+        approvedPlanId: validated.planId,
+        planFingerprint: integrity.currentFingerprint,
+        approvalFingerprint: null,
+        status: 'rejected',
+        rejectedAt: new Date().toISOString(),
+        approvedAt: null,
+        decisionReason,
+        approvedOperations: null
+      };
+      task.pendingPlanReview = false;
+      addEvent(task, 'plan_approval_rejected', decisionReason, {
+        affectedExecutionId: task.id,
+        affectedPlanId: validated.planId,
+        approvedPlanId: validated.planId,
+        planFingerprint: integrity.currentFingerprint
+      });
+      updateTask(task);
+      return { task: getTask(taskId), approval: task.planApproval, organizationPlan: task.organizationPlan };
+    }
+
+    if (!validated.valid || !validated.canApprove || integrity.diskChanges.length > 0) {
+      const blockerMsg = integrity.diskChanges.length > 0
+        ? `Source files changed on disk (${integrity.diskChanges[0].path}); rescan before approval.`
+        : (validated.blockingConditions[0]?.message || validated.validationErrors[0]?.message || 'Plan has unresolved blocking conditions and cannot be approved.');
+      throw Object.assign(new Error(blockerMsg), { statusCode: 409 });
+    }
+
+    const liveGrants = resolveLiveGrantsForTask(task);
+    const approvalId = task.planApproval?.approvalId || crypto.randomUUID();
+    const approvedAt = new Date().toISOString();
+    const approvedOperations = buildApprovedOperationSnapshot(validated.operations);
+    const approvalFingerprint = computeApprovalFingerprint({
+      approvalId,
+      approvedPlanId: validated.planId,
+      planFingerprint: integrity.currentFingerprint,
+      executionId: task.id,
+      workflowId: task.workflowId || null,
+      approvedOperations,
+      grants: liveGrants
+    });
+
+    task.planApproval = {
+      ...(task.planApproval || { requestedAt: approvedAt }),
+      approvalId,
+      approvedPlanId: validated.planId,
+      planFingerprint: integrity.currentFingerprint,
+      approvalFingerprint,
+      status: 'approved',
+      approvedAt,
+      rejectedAt: null,
+      invalidatedAt: null,
+      invalidationReason: null,
+      affectedExecutionId: task.id,
+      affectedPlanId: validated.planId,
+      decisionReason: typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 300) : 'User explicitly approved the validated organization plan (preview only; zero disk writes executed).',
+      approvedOperations
+    };
+    task.pendingPlanReview = false;
+    addEvent(task, 'plan_approval_accepted', 'Explicit user approval recorded for validated organization plan (no filesystem execution performed).', {
+      affectedExecutionId: task.id,
+      affectedPlanId: validated.planId,
+      approvalId,
+      approvedPlanId: validated.planId,
+      planFingerprint: integrity.currentFingerprint,
+      approvalFingerprint,
+      approvedAt,
+      approvedOperationCount: approvedOperations.length
+    });
+    updateTask(task);
+    return { task: getTask(taskId), approval: task.planApproval, organizationPlan: task.organizationPlan };
+  });
+}
+
+async function getAuthorizedPlanOperations(taskId) {
+  return withTaskStateLocks(taskId, async () => {
+    const task = getTask(taskId);
+    if (!task) throw Object.assign(new Error('Agent task not found.'), { statusCode: 404 });
+    if (task.planApproval?.status !== 'approved') {
+      throw Object.assign(new Error(`Plan is not approved (status: ${task.planApproval?.status || 'none'}).`), { statusCode: 409 });
+    }
+    const integrity = await verifyTaskPlanIntegrity(task);
+    const fresh = getTask(taskId);
+    if (!integrity.valid || fresh.planApproval?.status !== 'approved') {
+      throw Object.assign(new Error(`Approved plan failed integrity verification: ${fresh.planApproval?.invalidationReason || integrity.reason || 'invalid'}.`), { statusCode: 409 });
+    }
+    return {
+      executionId: fresh.id,
+      workflowId: fresh.workflowId || null,
+      approvedPlanId: integrity.revalidated.planId,
+      planFingerprint: integrity.currentFingerprint,
+      approvalFingerprint: integrity.currentApprovalFingerprint,
+      authorizedOperations: integrity.revalidated.operations
+    };
+  });
+}
+
+async function invalidateWorkflowPlanApprovals(workflowId, reason = 'Workflow permissions changed.', { alreadyLocked = false } = {}) {
+  const runInvalidation = async () => {
+    const list = getAgentTasks();
+    let count = 0;
+    for (const candidate of list) {
+      if (candidate.workflowId !== workflowId) continue;
+      if (!candidate.planApproval || !['approved', 'pending'].includes(candidate.planApproval.status)) continue;
+      await withStateLocks([`execution:${candidate.id}`], async () => {
+        const task = getTask(candidate.id);
+        if (!task?.planApproval || !['approved', 'pending'].includes(task.planApproval.status)) return;
+        const affectedPlanId = task.planApproval.approvedPlanId || task.organizationPlan?.validatedPlan?.planId || null;
+        task.planApproval = {
+          ...task.planApproval,
+          status: 'invalidated',
+          invalidatedAt: new Date().toISOString(),
+          invalidationReason: reason,
+          affectedExecutionId: task.id,
+          affectedPlanId
+        };
+        addEvent(task, 'plan_approval_invalidated', `Organization plan approval invalidated: ${reason}`, {
+          workflowId,
+          affectedExecutionId: task.id,
+          affectedPlanId,
+          approvedPlanId: affectedPlanId,
+          planFingerprint: task.planApproval.planFingerprint,
+          approvalFingerprint: task.planApproval.approvalFingerprint || null,
+          reason
+        });
+        updateTask(task);
+        count += 1;
+      });
+    }
+    return count;
+  };
+
+  if (alreadyLocked) return runInvalidation();
+  return withStateLocks([`workflow:${workflowId}`], runInvalidation);
 }
 
 function rejectAgentContext(taskId) {
@@ -512,6 +1027,15 @@ function cancelAgentTask(taskId) {
   if (['completed', 'failed', 'cancelled', 'denied', 'undone'].includes(task.status)) throw Object.assign(new Error('Execution has already stopped.'), { statusCode: 409 });
   task.controlRequested = 'cancel'; task.pendingApproval = null;
   task.pendingCalls = null; task.pendingActionPlan = null; task.pendingCallsApproved = false;
+  if (task.organizationExecution?.status === 'running') {
+    task.organizationExecution.cancelRequested = true;
+    if (!activeTasks.has(taskId)) {
+      task.organizationExecution.status = 'cancelled';
+      for (const op of task.organizationExecution.operations || []) {
+        if (op.operationType === 'COPY' && op.status === 'pending') op.status = 'cancelled';
+      }
+    }
+  }
   if (!activeTasks.has(taskId)) { task.status = 'cancelled'; task.completedAt = new Date().toISOString(); task.finalResponse = 'Execution cancelled. Completed operations were preserved.'; }
   addEvent(task, 'cancel_requested', 'Cancellation requested; completed operations are preserved.'); updateTask(task); return task;
 }
@@ -531,5 +1055,49 @@ async function retryAgentTask(taskId, client = getClient(), background = false) 
   return getTask(taskId);
 }
 
+function getOrganizationExecutorDeps() {
+  return {
+    getTask,
+    updateTask,
+    addEvent,
+    resolveLiveGrantsForTask,
+    withTaskStateLocks,
+    activeTasks,
+    getAuthorizedPlanOperations,
+  };
+}
+
+async function executeApprovedOrganizationPlan(taskId, options = {}) {
+  return startCollegeExecution(taskId, getOrganizationExecutorDeps(), options);
+}
+
+async function cancelOrganizationExecution(taskId) {
+  return cancelCollegeExecution(taskId, getOrganizationExecutorDeps());
+}
+
+async function recoverOrganizationExecution(taskId) {
+  return reconcileOrganizationExecution(taskId, getOrganizationExecutorDeps());
+}
+
+async function keepApprovedOrganizationExecution(taskId) {
+  return keepOrganizationExecution(taskId, getOrganizationExecutorDeps());
+}
+
+async function undoApprovedOrganizationExecution(taskId, options = {}) {
+  return undoOrganizationExecution(taskId, getOrganizationExecutorDeps(), options);
+}
+
+async function reconcileInterruptedOrganizationExecutions() {
+  const list = getAgentTasks();
+  const reconciled = [];
+  for (const candidate of list) {
+    if (!candidate?.organizationExecution) continue;
+    if (!['running', 'interrupted'].includes(candidate.organizationExecution.status)) continue;
+    if (activeTasks.has(candidate.id)) continue;
+    reconciled.push(await reconcileOrganizationExecution(candidate.id, getOrganizationExecutorDeps()));
+  }
+  return reconciled;
+}
+
 function finishSnapshot(task) { persistSnapshot(task); }
-module.exports = { startAgentTask, startWorkflowAgentTask, resolveWorkflowTarget, continueAgent, answerAgentClarification, confirmAgentContext, rejectAgentContext, confirmAgentActionPlan, approveAgentTask, denyAgentTask, pauseAgentTask, resumeAgentTask, cancelAgentTask, retryAgentTask, finishSnapshot, getAIProvider, getClient, MAX_ITERATIONS, MAX_TOOL_CALLS, MAX_RETRIES };
+module.exports = { startAgentTask, startWorkflowAgentTask, resolveWorkflowTarget, continueAgent, answerAgentClarification, confirmAgentContext, rescanAgentContext, generateWorkflowPlanPreview, getValidatedOrganizationPlan, approveValidatedOrganizationPlan, getAuthorizedPlanOperations, verifyTaskPlanIntegrity, invalidateWorkflowPlanApprovals, executeApprovedOrganizationPlan, cancelOrganizationExecution, recoverOrganizationExecution, keepApprovedOrganizationExecution, undoApprovedOrganizationExecution, reconcileInterruptedOrganizationExecutions, rejectAgentContext, confirmAgentActionPlan, approveAgentTask, denyAgentTask, pauseAgentTask, resumeAgentTask, cancelAgentTask, retryAgentTask, finishSnapshot, getAIProvider, getClient, buildPlannerCompletenessMetadata, buildPlannerContextPrompt, MAX_ITERATIONS, MAX_TOOL_CALLS, MAX_RETRIES };

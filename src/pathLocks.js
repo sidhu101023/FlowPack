@@ -37,6 +37,17 @@ async function withPathLocks(paths, callback) {
   }
 }
 
+async function withStateLocks(orderedKeys, callback) {
+  const keys = [...new Set((orderedKeys || []).filter(Boolean).map((k) => `state:${String(k)}`))];
+  const releases = [];
+  try {
+    for (const key of keys) releases.push(await acquire(key));
+    return await callback();
+  } finally {
+    for (let index = releases.length - 1; index >= 0; index -= 1) releases[index]();
+  }
+}
+
 function activeLockCount() { return locks.size; }
 
-module.exports = { withPathLocks, activeLockCount };
+module.exports = { withPathLocks, withStateLocks, activeLockCount };

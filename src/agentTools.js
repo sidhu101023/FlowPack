@@ -16,7 +16,7 @@ const { withPathLocks } = require('./pathLocks');
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_DOCUMENT_BYTES = Number(process.env.AGENT_MAX_DOCUMENT_BYTES || 5 * 1024 * 1024);
 const MAX_RESULTS = Number(process.env.AGENT_MAX_SEARCH_RESULTS || 200);
-const BINARY_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.zip', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.exe', '.dll']);
+const BINARY_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.zip', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx', '.exe', '.dll']);
 const relativePath = z.string().trim().min(1).max(1024).refine((value) => !path.isAbsolute(value) && !/^[a-z]:/i.test(value) && !value.startsWith('\\') && !/(^|[\\/])\.\.([\\/]|$)/.test(value) && !value.includes('\0'), 'must be a sandbox relative authorized path without traversal');
 const commonPath = z.object({ path: relativePath }).strict();
 const operation = z.object({ source: relativePath, destination: relativePath }).strict();
@@ -328,6 +328,11 @@ function createAgentTools(task) {
       if (!stat.isFile()) throw new Error('Document path is not a file.');
       if (stat.size > MAX_DOCUMENT_BYTES) throw new Error(`Document exceeds ${MAX_DOCUMENT_BYTES} byte processing limit.`);
       const ext = path.extname(absolute).toLowerCase(), maxChars = args.max_chars || 12000;
+      const supportedDocExts = new Set(['.pdf', '.docx', '.pptx', '.xlsx', '.xlsm', '.txt', '.md', '.csv', '.json', '.log', '.py', '.c', '.h']);
+      if (!supportedDocExts.has(ext)) throw new Error(`Unsupported document type: ${ext || 'unknown'}.`);
+      if (stat.size === 0) {
+        return { path: rel(absolute), type: ext, size: 0, empty: true, status: 'empty', content: '', truncated: false, structure: { empty: true }, warnings: ['Zero-byte file; parser skipped.'] };
+      }
       let text = '', structure = {};
       if (ext === '.pdf') {
         const parser = new PDFParse({ data: await fs.promises.readFile(absolute) });
@@ -336,15 +341,31 @@ function createAgentTools(task) {
         const result = await mammoth.extractRawText({ buffer: await fs.promises.readFile(absolute) }); text = result.value || ''; structure = { messages: result.messages.length };
       } else if (ext === '.pptx') {
         const zip = await JSZip.loadAsync(await fs.promises.readFile(absolute));
-        const slideNames = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => Number(a.match(/slide(\d+)/)[1]) - Number(b.match(/slide(\d+)/)[1]));
-        const decode = (value) => value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+        const slideNames = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name)).sort((a, b) => Number(a.match(/slide(\d+)/i)[1]) - Number(b.match(/slide(\d+)/i)[1]));
+        const noteNames = Object.keys(zip.files).filter((name) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/i.test(name)).sort((a, b) => Number(a.match(/notesSlide(\d+)/i)[1]) - Number(b.match(/notesSlide(\d+)/i)[1]));
+        if (!zip.files['ppt/presentation.xml'] && slideNames.length === 0) throw new Error('Corrupted or invalid PPTX archive.');
+        const decodeXml = (value) => value
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'")
+          .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+          .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+        const extractRuns = (xml) => [...xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map((match) => decodeXml(match[1]).trim()).filter(Boolean);
         const slides = [];
         for (const name of slideNames) {
           const xml = await zip.files[name].async('string');
-          const parts = [...xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map((match) => decode(match[1]));
-          slides.push({ slide: Number(name.match(/slide(\d+)/)[1]), text: parts.join(' ') });
+          slides.push({ slide: Number(name.match(/slide(\d+)/i)[1]), text: extractRuns(xml).join(' ') });
         }
-        text = slides.map((slide) => `Slide ${slide.slide}: ${slide.text}`).join('\n'); structure = { slideCount: slides.length };
+        const notes = [];
+        for (const name of noteNames) {
+          const xml = await zip.files[name].async('string');
+          const runs = extractRuns(xml);
+          if (runs.length) notes.push(`Notes ${name.match(/notesSlide(\d+)/i)[1]}: ${runs.join(' ')}`);
+        }
+        text = [...slides.map((slide) => `Slide ${slide.slide}: ${slide.text}`), ...notes].join('\n');
+        structure = { slideCount: slides.length, notesCount: notes.length };
       } else if (ext === '.xlsx' || ext === '.xlsm') {
         const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(await fs.promises.readFile(absolute));
         const sheets = [];
@@ -358,11 +379,14 @@ function createAgentTools(task) {
           const sampleRows = rows.slice(0, 5).map((row) => row.slice(0, 20).map((value) => value === null ? null : String(value).slice(0, 200)));
           sheets.push({ name: sheet.name, headers: headers.slice(0, 50).map((value) => String(value).slice(0, 120)), rowCount: rows.length, sampleRows });
         });
-        text = sheets.map((sheet) => `Sheet: ${sheet.name}\nHeaders: ${sheet.headers.join(' | ')}\nRows: ${sheet.rowCount}\n${sheet.sampleRows.map((row) => row.map((v) => String(v ?? '')).join(' | ')).join('\n')}`).join('\n\n'); structure = { sheets };
-      } else if (['.txt', '.md', '.csv', '.json', '.log'].includes(ext)) {
+        text = sheets.map((sheet) => `Sheet: ${sheet.name}\nHeaders: ${sheet.headers.join(' | ')}\nRows: ${sheet.rowCount}\n${sheet.sampleRows.map((row) => row.map((v) => String(v ?? '')).join(' | ')).join('\n')}`).join('\n\n');
+        structure = { sheets, macroEnabled: ext === '.xlsm' };
+      } else {
         const bytes = await fs.promises.readFile(absolute); text = decodeUtf8(bytes);
-      } else throw new Error(`Unsupported document type: ${ext || 'unknown'}.`);
-      return { path: rel(absolute), type: ext, size: stat.size, content: text.slice(0, maxChars), truncated: text.length > maxChars, structure };
+        const lineCount = text ? text.split(/\r?\n/).length : 0;
+        structure = ext === '.py' ? { lineCount, language: 'python' } : (ext === '.c' || ext === '.h') ? { lineCount, language: 'c' } : { lineCount };
+      }
+      return { path: rel(absolute), type: ext, size: stat.size, empty: false, content: text.slice(0, maxChars), truncated: text.length > maxChars, structure };
     },
     async create_folder(args) {
       validateInput('create_folder', args); const target = safePath(args.path);

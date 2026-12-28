@@ -27,7 +27,7 @@ const {
   reconcileAuditIntents
 } = require('./src/storage');
 const { getActivePlannerProvider } = require('./src/planner');
-const { startAgentTask, startWorkflowAgentTask, answerAgentClarification, confirmAgentContext, rejectAgentContext, confirmAgentActionPlan, approveAgentTask, denyAgentTask, pauseAgentTask, resumeAgentTask, cancelAgentTask, retryAgentTask } = require('./src/agent');
+const { startAgentTask, startWorkflowAgentTask, answerAgentClarification, confirmAgentContext, rescanAgentContext, generateWorkflowPlanPreview, getValidatedOrganizationPlan, approveValidatedOrganizationPlan, invalidateWorkflowPlanApprovals, executeApprovedOrganizationPlan, cancelOrganizationExecution, recoverOrganizationExecution, keepApprovedOrganizationExecution, undoApprovedOrganizationExecution, reconcileInterruptedOrganizationExecutions, rejectAgentContext, confirmAgentActionPlan, approveAgentTask, denyAgentTask, pauseAgentTask, resumeAgentTask, cancelAgentTask, retryAgentTask } = require('./src/agent');
 const { getTask, publicTask } = require('./src/agentMemory');
 const { getAgentTasks } = require('./src/storage');
 const { checkSupabaseConnection } = require('./src/supabaseClient');
@@ -35,6 +35,7 @@ const persistenceRoutes = require('./src/routes/persistenceRoutes');
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
 const { normalizeConfig: normalizeProtectedConfig, saveProtectedResourceConfig, getProtectedResourceConfig } = require('./src/protectedResourceConfig');
+const { withStateLocks } = require('./src/pathLocks');
 const {
   startWorkflowRun,
   approveRunGate,
@@ -106,8 +107,14 @@ function validateWorkflowPackage(payload) {
   }
   if (payload.whatItDoes !== undefined && (!Array.isArray(payload.whatItDoes) || payload.whatItDoes.length > 12 || payload.whatItDoes.some((item) => typeof item !== 'string' || item.length > 400))) return { valid: false, error: 'whatItDoes must be a bounded array of plain text descriptions.' };
   if (payload.stepsTemplate !== undefined && (!Array.isArray(payload.stepsTemplate) || payload.stepsTemplate.length > 30 || payload.stepsTemplate.some((step) => !step || typeof step.key !== 'string' || step.key.length > 80 || typeof step.title !== 'string' || step.title.length > 160 || typeof step.subtitle !== 'string' || step.subtitle.length > 400))) return { valid: false, error: 'stepsTemplate must contain bounded steps with string key, title and subtitle fields.' };
-  const allowedPermissionKeys = new Set(['READ', 'WRITE', 'ALLOWED_DELETE_PREFIXES', 'readPaths', 'writePaths', 'deletePaths', 'blockedLabel', 'approvalLabel', 'requireApprovalForOverwrite', 'requireApprovalForDelete']);
+  const allowedPermissionKeys = new Set(['READ', 'WRITE', 'ALLOWED_DELETE_PREFIXES', 'readPaths', 'writePaths', 'deletePaths', 'blockedLabel', 'approvalLabel', 'requireApprovalForOverwrite', 'requireApprovalForDelete', 'actionPermissions']);
   if (Object.keys(payload.permissions).some((key) => !allowedPermissionKeys.has(key))) return { valid: false, error: 'Unsupported permission declaration.' };
+  let validatedActionPermissions = null;
+  if (payload.permissions.actionPermissions !== undefined) {
+    const actionCheck = validateActionPermissions(payload.permissions.actionPermissions);
+    if (!actionCheck.allowed) return { valid: false, error: actionCheck.reason };
+    validatedActionPermissions = actionCheck.value;
+  }
   if (readPaths.length === 0 && writePaths.length === 0) {
     return { valid: false, error: 'Workflow must declare at least one READ or WRITE sandbox path.' };
   }
@@ -129,7 +136,7 @@ function validateWorkflowPackage(payload) {
     }
   }
 
-  return { valid: true, readPaths, writePaths, deletePrefixes };
+  return { valid: true, readPaths, writePaths, deletePrefixes, actionPermissions: validatedActionPermissions };
 }
 
 app.get('/api/health', (_req, res) => {
@@ -251,7 +258,8 @@ app.post('/api/workflows/import', (req, res) => {
         blockedLabel: payload.permissions?.blockedLabel || 'All directories outside declared paths',
         approvalLabel: payload.permissions?.approvalLabel || 'Required for deleting or overwriting',
         requireApprovalForOverwrite: payload.permissions?.requireApprovalForOverwrite ?? true,
-        requireApprovalForDelete: payload.permissions?.requireApprovalForDelete ?? true
+        requireApprovalForDelete: payload.permissions?.requireApprovalForDelete ?? true,
+        ...(validation.actionPermissions ? { actionPermissions: validation.actionPermissions } : {})
       },
       estimatedManualSeconds: Number(payload.estimatedManualSeconds || 600),
       demoUnsafeCleanupTarget:
@@ -310,6 +318,9 @@ app.post('/api/workflows/:id/install', (req, res) => {
   const proposedPermissions = customGrants?.actionPermissions || defaultActionPermissions({ READ: readPaths, WRITE: writePaths });
   const permissionCheck = validateActionPermissions(proposedPermissions);
   if (!permissionCheck.allowed) return res.status(400).json({ ok: false, error: permissionCheck.reason });
+  if (permissionCheck.value.delete && deletePrefixes.length === 0) {
+    return res.status(400).json({ ok: false, error: 'Delete permission requires at least one allowed ALLOWED_DELETE_PREFIXES path.' });
+  }
   if (existingIdx >= 0) return res.status(409).json({ ok: false, error: 'Workflow is already installed.' });
   const approvedGrants = {
     READ: readPaths, WRITE: writePaths, ALLOWED_DELETE_PREFIXES: deletePrefixes,
@@ -334,30 +345,40 @@ app.post('/api/workflows/:id/install', (req, res) => {
 });
 
 // Re-review filesystem grants for an installed workflow without uninstalling it.
-app.put('/api/workflows/:id/permissions', (req, res) => {
+app.put('/api/workflows/:id/permissions', async (req, res) => {
   const workflowId = req.params.id;
-  const installed = getInstalled();
-  const index = installed.findIndex((item) => item.workflowId === workflowId);
-  if (index < 0) return res.status(404).json({ ok: false, error: 'Workflow is not installed.' });
-  const customGrants = req.body?.approvedGrants || {};
-  const readPaths = customGrants.READ;
-  const writePaths = customGrants.WRITE;
-  const deletePrefixes = customGrants.ALLOWED_DELETE_PREFIXES || [];
-  if (![readPaths, writePaths, deletePrefixes].every((list) => Array.isArray(list) && list.length <= 100 && list.every((item) => typeof item === 'string')) || !readPaths.length || !writePaths.length) return res.status(400).json({ ok: false, error: 'Reviewed READ and WRITE grants must be non-empty bounded path arrays.' });
-  for (const value of [...readPaths, ...writePaths, ...deletePrefixes]) {
-    const components = validatePathComponents(value);
-    if (!components.allowed || /(^|[\\/])\.\.([\\/]|$)/.test(value)) return res.status(400).json({ ok: false, error: components.reason || 'Permission path cannot contain traversal components.' });
-    const resolved = resolveDeclaredPath(value);
-    const real = resolved && resolveRealPath(resolved);
-    if (!real || (!isPathWithin(real, resolveRealPath(SANDBOX_ROOT)) && !isPathWithin(real, resolveRealPath(WORKSPACE_ROOT))) || isProtectedResource(real, 'WRITE').protected) return res.status(403).json({ ok: false, error: `Permission path is outside the allowed workspace: ${String(value).slice(0, 200)}` });
-  }
-  const permissionCheck = validateActionPermissions(customGrants.actionPermissions || defaultActionPermissions({ READ: readPaths, WRITE: writePaths }));
-  if (!permissionCheck.allowed) return res.status(400).json({ ok: false, error: permissionCheck.reason });
-  const approvedGrants = { READ: readPaths, WRITE: writePaths, ALLOWED_DELETE_PREFIXES: deletePrefixes, requireApprovalForOverwrite: customGrants.requireApprovalForOverwrite !== false, requireApprovalForDelete: customGrants.requireApprovalForDelete !== false, actionPermissions: permissionCheck.value };
-  installed[index] = { ...installed[index], approvedGrants };
-  saveInstalled(installed);
-  appendAuditLedger({ event: 'WORKFLOW_PERMISSIONS_RE_REVIEWED', workflowId, actionPermissions: approvedGrants.actionPermissions, readPaths, writePaths, deletePathCount: deletePrefixes.length });
-  res.json({ ok: true, installed: installed[index] });
+  return withStateLocks([`workflow:${workflowId}`], async () => {
+    const installed = getInstalled();
+    const index = installed.findIndex((item) => item.workflowId === workflowId);
+    if (index < 0) return res.status(404).json({ ok: false, error: 'Workflow is not installed.' });
+    const customGrants = req.body?.approvedGrants || {};
+    const existingGrants = installed[index].approvedGrants || {};
+    const existingDeletePrefixes = Array.isArray(existingGrants.ALLOWED_DELETE_PREFIXES) ? existingGrants.ALLOWED_DELETE_PREFIXES : [];
+    const readPaths = customGrants.READ;
+    const writePaths = customGrants.WRITE;
+    const deletePrefixes = customGrants.ALLOWED_DELETE_PREFIXES === undefined
+      ? existingDeletePrefixes
+      : customGrants.ALLOWED_DELETE_PREFIXES;
+    if (![readPaths, writePaths, deletePrefixes].every((list) => Array.isArray(list) && list.length <= 100 && list.every((item) => typeof item === 'string')) || !readPaths.length || !writePaths.length) return res.status(400).json({ ok: false, error: 'Reviewed READ and WRITE grants must be non-empty bounded path arrays.' });
+    for (const value of [...readPaths, ...writePaths, ...deletePrefixes]) {
+      const components = validatePathComponents(value);
+      if (!components.allowed || /(^|[\\/])\.\.([\\/]|$)/.test(value)) return res.status(400).json({ ok: false, error: components.reason || 'Permission path cannot contain traversal components.' });
+      const resolved = resolveDeclaredPath(value);
+      const real = resolved && resolveRealPath(resolved);
+      if (!real || (!isPathWithin(real, resolveRealPath(SANDBOX_ROOT)) && !isPathWithin(real, resolveRealPath(WORKSPACE_ROOT))) || isProtectedResource(real, 'WRITE').protected) return res.status(403).json({ ok: false, error: `Permission path is outside the allowed workspace: ${String(value).slice(0, 200)}` });
+    }
+    const permissionCheck = validateActionPermissions(customGrants.actionPermissions || defaultActionPermissions({ READ: readPaths, WRITE: writePaths }));
+    if (!permissionCheck.allowed) return res.status(400).json({ ok: false, error: permissionCheck.reason });
+    if (permissionCheck.value.delete && deletePrefixes.length === 0) {
+      return res.status(400).json({ ok: false, error: 'Delete permission requires at least one allowed ALLOWED_DELETE_PREFIXES path.' });
+    }
+    const approvedGrants = { READ: readPaths, WRITE: writePaths, ALLOWED_DELETE_PREFIXES: deletePrefixes, requireApprovalForOverwrite: customGrants.requireApprovalForOverwrite !== false, requireApprovalForDelete: customGrants.requireApprovalForDelete !== false, actionPermissions: permissionCheck.value };
+    installed[index] = { ...installed[index], approvedGrants };
+    saveInstalled(installed);
+    await invalidateWorkflowPlanApprovals(workflowId, 'Workflow permissions were reviewed and modified.', { alreadyLocked: true });
+    appendAuditLedger({ event: 'WORKFLOW_PERMISSIONS_RE_REVIEWED', workflowId, actionPermissions: approvedGrants.actionPermissions, readPaths, writePaths, deletePathCount: deletePrefixes.length });
+    res.json({ ok: true, installed: installed[index] });
+  });
 });
 
 // POST /api/runs/start
@@ -395,8 +416,12 @@ app.post('/api/executions', async (req, res) => {
     return res.status(202).json({ ok: true, execution: publicTask(task) });
   } catch (error) { return res.status(error.statusCode || 400).json({ ok: false, error: error.message || 'Execution could not start.' }); }
 });
-app.get('/api/executions/:id', (req, res) => {
-  const task = getTask(req.params.id); return task ? res.json({ ok: true, execution: publicTask(task) }) : res.status(404).json({ ok: false, error: 'Execution not found.' });
+app.get('/api/executions/:id', async (req, res) => {
+  let task = getTask(req.params.id);
+  if (task?.organizationExecution && ['running', 'interrupted'].includes(task.organizationExecution.status)) {
+    try { task = await recoverOrganizationExecution(req.params.id); } catch {}
+  }
+  return task ? res.json({ ok: true, execution: publicTask(task) }) : res.status(404).json({ ok: false, error: 'Execution not found.' });
 });
 app.get('/api/executions/:id/context', (req, res) => {
   const task = getTask(req.params.id);
@@ -409,6 +434,106 @@ app.post('/api/executions/:id/clarify', async (req, res) => {
 app.post('/api/executions/:id/confirm-context', async (req, res) => {
   try { return res.status(202).json({ ok: true, execution: publicTask(await confirmAgentContext(req.params.id, req.body?.rejectedMappings || [], undefined, true)) }); }
   catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
+app.post('/api/executions/:id/rescan-context', async (req, res) => {
+  try { return res.json({ ok: true, execution: publicTask(await rescanAgentContext(req.params.id)) }); }
+  catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
+app.post('/api/executions/:id/organization-plan', async (req, res) => {
+  try {
+    const { task, planResult } = await generateWorkflowPlanPreview(req.params.id);
+    if (planResult.blocked) {
+      return res.status(409).json({ ok: false, blocked: true, error: planResult.message, planResult, execution: publicTask(task) });
+    }
+    return res.json({ ok: true, planResult, validatedPlan: planResult.validatedPlan, approval: task.planApproval || null, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 502).json({ ok: false, error: error.message || 'Organization plan could not be generated.' });
+  }
+});
+app.get('/api/executions/:id/organization-plan', async (req, res) => {
+  try {
+    const { task, organizationPlan, approval, integrity } = await getValidatedOrganizationPlan(req.params.id);
+    return res.json({ ok: true, organizationPlan, validatedPlan: organizationPlan?.validatedPlan || null, approval, integrity, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/organization-plan/approve', async (req, res) => {
+  if (req.body?.operations !== undefined || req.body?.approvedOperations !== undefined) {
+    return res.status(400).json({ ok: false, error: 'Arbitrary client-supplied operations cannot be submitted for approval; only the server-validated plan may be approved.' });
+  }
+  try {
+    const { task, approval, organizationPlan } = await approveValidatedOrganizationPlan(req.params.id, {
+      approved: req.body?.approved,
+      expectedPlanId: req.body?.expectedPlanId,
+      expectedPlanFingerprint: req.body?.expectedPlanFingerprint,
+      reason: req.body?.reason
+    });
+    return res.json({ ok: true, approval, validatedPlan: organizationPlan?.validatedPlan || null, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.get('/api/executions/:id/organization-plan/approval', async (req, res) => {
+  try {
+    const { task, approval, integrity } = await getValidatedOrganizationPlan(req.params.id);
+    return res.json({ ok: true, approval, valid: Boolean(integrity?.valid), reason: integrity?.reason || null, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/execute-plan', async (req, res) => {
+  const body = req.body || {};
+  if (
+    body.operations !== undefined
+    || body.approvedOperations !== undefined
+    || body.sourceAbsolutePath !== undefined
+    || body.calculatedDestinationPath !== undefined
+    || body.grants !== undefined
+    || body.executorOptions !== undefined
+  ) {
+    return res.status(400).json({ ok: false, error: 'Client-supplied paths, operations, or grants cannot be submitted for execution.' });
+  }
+  try {
+    const background = body.background !== false;
+    const task = await executeApprovedOrganizationPlan(req.params.id, { background });
+    return res.status(background ? 202 : 200).json({ ok: true, organizationExecution: task.organizationExecution, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/execute-plan/cancel', async (req, res) => {
+  try {
+    const task = await cancelOrganizationExecution(req.params.id);
+    return res.json({ ok: true, organizationExecution: task.organizationExecution, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/execute-plan/recover', async (req, res) => {
+  try {
+    const task = await recoverOrganizationExecution(req.params.id);
+    if (!task) return res.status(404).json({ ok: false, error: 'Execution not found.' });
+    return res.json({ ok: true, organizationExecution: task.organizationExecution || null, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/execute-plan/keep', async (req, res) => {
+  try {
+    const task = await keepApprovedOrganizationExecution(req.params.id);
+    return res.json({ ok: true, organizationExecution: task.organizationExecution, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
+});
+app.post('/api/executions/:id/execute-plan/undo', async (req, res) => {
+  try {
+    const task = await undoApprovedOrganizationExecution(req.params.id, { confirmed: req.body?.confirmed === true });
+    return res.json({ ok: true, organizationExecution: task.organizationExecution, execution: publicTask(task) });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ ok: false, error: error.message });
+  }
 });
 app.post('/api/executions/:id/reject-context', (req, res) => {
   try { return res.json({ ok: true, execution: publicTask(rejectAgentContext(req.params.id)) }); }
@@ -443,9 +568,12 @@ app.post('/api/agent/:taskId/deny', (req, res) => {
   try { res.json({ ok: true, task: publicTask(denyAgentTask(req.params.taskId)) }); }
   catch (err) { res.status(err.statusCode || 500).json({ ok: false, error: err.message }); }
 });
-app.get('/api/agent/:taskId/status', (req, res) => {
-  const task = getTask(req.params.taskId);
+app.get('/api/agent/:taskId/status', async (req, res) => {
+  let task = getTask(req.params.taskId);
   if (!task) return res.status(404).json({ ok: false, error: 'Agent task not found.' });
+  if (task.organizationExecution && ['running', 'interrupted'].includes(task.organizationExecution.status)) {
+    try { task = await recoverOrganizationExecution(req.params.taskId); } catch {}
+  }
   res.json({ ok: true, task: publicTask(task) });
 });
 app.get('/api/agent/:taskId/history', (req, res) => {
@@ -769,6 +897,7 @@ app.use((err, req, res, _next) => {
 });
 
 if (require.main === module) {
+  reconcileInterruptedOrganizationExecutions().catch(() => {});
   app.listen(PORT, '0.0.0.0', () => {
     const planner = getActivePlannerProvider();
     console.log('');
