@@ -1,0 +1,14 @@
+{
+  "runId": "security-audit-failure-test",
+  "updatedAt": "2026-12-29T10:42:22.335Z",
+  "entries": [
+    {
+      "action": "MKDIR",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "existedBefore": false,
+      "actionId": null,
+      "recordedAt": "2026-12-29T10:42:22.331Z"
+    }
+  ]
+}

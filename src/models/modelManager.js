@@ -22,7 +22,7 @@ async function generate(modelId, prompt, options = {}) {
   try {
     const result = await providers[model.provider].generate(model, prompt, options);
     registry.setStatus(modelId, { connectionStatus: 'available', availabilityStatus: 'available', generationVerified: true, lastSuccessfulGeneration: new Date().toISOString() });
-    return { success: true, modelId, provider: model.provider, response: result.response, httpStatus: result.httpStatus || 200, providerName: result.provider || null, latencyMs: Date.now() - started, usage: result.usage || null, ...(options.includeRawResponse ? { assistantMessage: result.message || null, reasoningDetails: result.reasoningDetails ?? null, finishReason: result.finishReason ?? null } : {}), error: null };
+    return { success: true, modelId, provider: model.provider, response: result.response, toolCalls: result.toolCalls || [], modelName: model.name, httpStatus: result.httpStatus || 200, providerName: result.provider || null, latencyMs: Date.now() - started, usage: result.usage || null, ...(options.includeRawResponse ? { assistantMessage: result.message || null, reasoningDetails: result.reasoningDetails ?? null, finishReason: result.finishReason ?? null } : {}), error: null };
   } catch (error) {
     registry.setStatus(modelId, statusFromError(error));
     return { success: false, modelId, provider: model.provider, response: null, latencyMs: Date.now() - started, usage: null, error: normalizeError(error) };

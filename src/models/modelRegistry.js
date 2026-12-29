@@ -67,7 +67,7 @@ function publicModel(model) {
   if (!model) return null;
   const status = statuses.get(model.id) || {};
   const { baseUrl, apiKey, apiKeyEnv, ...safe } = model;
-  return { ...safe, connectionStatus: status.connectionStatus || 'unknown', availabilityStatus: status.availabilityStatus || (model.configured ? 'unknown' : 'not_configured'), lastCheckedAt: status.lastCheckedAt || null, configuration: checkModelConfiguration(model) };
+  return { ...safe, generationVerified: Boolean(status.generationVerified || model.verified), connectionStatus: status.connectionStatus || 'unknown', availabilityStatus: status.availabilityStatus || (model.configured ? 'unknown' : 'not_configured'), lastCheckedAt: status.lastCheckedAt || null, configuration: checkModelConfiguration(model) };
 }
 function getAllModels() { return readConfiguration().map(publicModel); }
 function getModel(id) { return publicModel(readConfiguration().find((model) => model.id === id)); }

@@ -1,0 +1,19 @@
+SEMESTER 1 NOTES
+
+Subject: Python Programming
+Subject Code: PY101
+
+Topics covered:
+1. Introduction to Python
+2. Variables and Data Types
+3. Conditional Statements
+4. Loops
+5. Functions
+6. Lists and Dictionaries
+
+Assignment 1 is about basic Python.
+Assignment 2 covers functions and file handling.
+
+Python practical 3 is related to file handling.
+
+Department: Computer Engineering

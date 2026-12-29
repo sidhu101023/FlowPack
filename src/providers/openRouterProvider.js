@@ -58,6 +58,7 @@ class OpenRouterProvider {
     if (Number.isFinite(options.temperature)) body.temperature = options.temperature;
     if (Number.isInteger(options.maxTokens) && options.maxTokens > 0) body.max_tokens = options.maxTokens;
     if (options.reasoning && typeof options.reasoning === 'object') body.reasoning = options.reasoning;
+    if (Array.isArray(options.tools) && options.tools.length) { body.tools = options.tools; body.tool_choice = 'auto'; }
     try {
       response = await this.fetch(`${model.baseUrl.replace(/\/+$/, '')}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost', 'X-Title': 'FlowPack' }, body: JSON.stringify(body), signal: controller.signal });
       responseBody = await this.readBody(response);
@@ -67,14 +68,19 @@ class OpenRouterProvider {
       const choice = responseBody?.choices?.[0];
       const message = choice?.message;
       const content = message?.content;
-      if (typeof content !== 'string') {
-        const invalid = new Error('OpenRouter returned an HTTP response without a valid chat-completion text field.');
+      const toolCalls = (Array.isArray(message?.tool_calls) ? message.tool_calls : []).map((call) => ({
+        id: typeof call?.id === 'string' ? call.id : undefined,
+        name: String(call?.function?.name || ''),
+        args: typeof call?.function?.arguments === 'string' ? JSON.parse(call.function.arguments) : (call?.function?.arguments || {})
+      })).filter((call) => call.name);
+      if (typeof content !== 'string' && !toolCalls.length) {
+        const invalid = new Error('OpenRouter returned an HTTP response without text or a valid tool call.');
         invalid.code = 'INVALID_RESPONSE';
         invalid.status = response.status;
         invalid.details = { httpStatus: response.status, requestDurationMs: Date.now() - startedAt, headers: this.responseHeaders(response), provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, responseBody: this.safeValue(responseBody, apiKey, 0, options.captureReasoning === true) };
         throw invalid;
       }
-      return { response: content, message, reasoningDetails: message?.reasoning_details ?? null, finishReason: choice?.finish_reason ?? null, usage: responseBody.usage || null, httpStatus: response.status, provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, requestDurationMs: Date.now() - startedAt };
+      return { response: typeof content === 'string' ? content : '', toolCalls, message, reasoningDetails: message?.reasoning_details ?? null, finishReason: choice?.finish_reason ?? null, usage: responseBody.usage || null, httpStatus: response.status, provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, requestDurationMs: Date.now() - startedAt };
     } catch (error) {
       if (error?.name === 'AbortError') { const timeout = new Error(`OpenRouter request timed out after ${options.timeoutMs || this.timeoutMs}ms.`); timeout.code = 'TIMEOUT'; throw timeout; }
       if (error?.code && response) throw error;

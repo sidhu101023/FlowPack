@@ -1,0 +1,24 @@
+SEMESTER 2
+
+Subject: C Programming Language
+
+Topics:
+- Introduction to C
+- Data Types
+- Variables
+- Operators
+- Conditional Statements
+- Loops
+- Arrays
+- Functions
+- Pointers
+- Structures
+
+Practical 1:
+Arithmetic operations in C.
+
+Chapter 1:
+Introduction to C programming.
+
+Chapter 2:
+Arrays and Functions.

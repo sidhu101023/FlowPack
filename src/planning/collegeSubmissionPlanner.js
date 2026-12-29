@@ -1,5 +1,5 @@
 const path = require('path');
-const { GeminiClient } = require('../geminiClient');
+const { HybridRouterClient } = require('../models/hybridRouterClient');
 
 const VALID_CATEGORIES = Object.freeze([
   'Python',
@@ -567,15 +567,16 @@ async function generateCollegeSubmissionPlan({ contextSnapshot, taskContext = {}
     };
   }
 
-  const aiClient = client || new GeminiClient();
+  const aiClient = client || new HybridRouterClient();
   const prompt = buildPlanningPrompt(planningInput);
 
   let rawPlan;
   try {
     rawPlan = await aiClient.aiRequestJson(prompt);
   } catch (error) {
-    const err = new Error(`Gemini planning failed: ${sanitizeDiagnostic(error.message)}`);
-    err.code = error.code || 'GEMINI_PLANNING_FAILED';
+    const err = new Error(`Model router planning failed: ${sanitizeDiagnostic(error.message)}`);
+    err.code = error.code || 'MODEL_ROUTING_FAILED';
+    if (error.routingDecision) err.routingDecision = error.routingDecision;
     err.statusCode = error.statusCode || 502;
     throw err;
   }
@@ -588,7 +589,8 @@ async function generateCollegeSubmissionPlan({ contextSnapshot, taskContext = {}
     blocked: false,
     executionPermitted: false,
     requiresUserApproval: true,
-    provider: aiClient.providerLabel || `Google Gemini API (${aiClient.model || 'configured model'})`,
+    provider: aiClient.lastDecision?.selectedModel?.name || aiClient.providerLabel || 'Hybrid Model Router',
+    modelDecision: aiClient.lastDecision || null,
     completeness: c,
     plan: validatedPlan,
     humanReview,

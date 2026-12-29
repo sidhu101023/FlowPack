@@ -1,0 +1,15 @@
+{
+  "runId": "agent-trash-test",
+  "updatedAt": "2026-12-29T10:42:33.488Z",
+  "entries": [
+    {
+      "action": "AGENT_MOVE",
+      "beforePath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\agent_test\\input\\assignment.txt",
+      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\user_workspace\\.flowpack-trash\\agent-trash-test\\1798540953319-ef8cda6f-07e1-4f38-9b53-d6b85383838d-assignment.txt",
+      "existedBefore": false,
+      "sourceContentBase64": "UGh5c2ljczogbW90aW9uIGFuZCBlbmVyZ3k=",
+      "actionId": null,
+      "recordedAt": "2026-12-29T10:42:33.486Z"
+    }
+  ]
+}

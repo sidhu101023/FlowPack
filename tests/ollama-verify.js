@@ -17,6 +17,7 @@ const {
   confirmAgentContext,
   confirmAgentActionPlan
 } = require('../src/agent');
+const { HybridRouterClient } = require('../src/models/hybridRouterClient');
 const { getTask } = require('../src/agentMemory');
 const { getAgentTasks, saveAgentTasks } = require('../src/storage');
 const { SANDBOX_ROOT } = require('../src/sandboxGuard');
@@ -243,35 +244,9 @@ async function testGenerateHttpRetriesAndTimeout() {
 }
 
 function testProviderSelection() {
-  const keys = ['AI_PROVIDER', 'GEMINI_API_KEY', 'GEMINI_MODEL', 'OLLAMA_URL', 'OLLAMA_MODEL'];
-  const backup = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-  try {
-    delete process.env.AI_PROVIDER;
-    assert.strictEqual(getAIProvider(), 'gemini');
-    assert.ok(getClient() instanceof GeminiClient);
-
-    process.env.AI_PROVIDER = 'gemini';
-    assert.strictEqual(getAIProvider(), 'gemini');
-    assert.ok(getClient() instanceof GeminiClient);
-
-    // Explicit ollama wins even when GEMINI_API_KEY is set
-    process.env.AI_PROVIDER = 'ollama';
-    process.env.GEMINI_API_KEY = 'fake-key-for-test';
-    process.env.OLLAMA_URL = 'http://localhost:11434';
-    process.env.OLLAMA_MODEL = 'qwen3:8b';
-    assert.strictEqual(getAIProvider(), 'ollama');
-    const ollamaClient = getClient();
-    assert.ok(ollamaClient instanceof OllamaClient);
-    assert.strictEqual(ollamaClient.model, 'qwen3:8b');
-
-    process.env.AI_PROVIDER = 'unknown';
-    assert.throws(() => getAIProvider(), (err) => err.statusCode === 400 && /Unsupported AI_PROVIDER/.test(err.message));
-  } finally {
-    for (const key of keys) {
-      if (backup[key] === undefined) delete process.env[key];
-      else process.env[key] = backup[key];
-    }
-  }
+  assert.strictEqual(getAIProvider(), 'hybrid-router');
+  assert.ok(getClient() instanceof HybridRouterClient);
+  assert.strictEqual(getClient({ instruction: 'Local-only summarize this folder.' }).localOnly, true);
 }
 
 async function testAgentLoopWithMockedOllama() {

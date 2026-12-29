@@ -164,6 +164,10 @@ async function startWorkflowRun({ workflowId, dryRun = false, simulateStrictAbor
   const plan = await planFileOrganization({ workflow, files: discoveredFiles });
   run.planSummary = plan;
   run.plannerProvider = plan.provider || run.plannerProvider;
+  if (plan.modelDecision) {
+    const decision = plan.modelDecision;
+    addRunLog(run, 'info', `Model router selected ${decision.selectedModel?.name || decision.selectedModel?.id} (${decision.selectedModel?.provider === 'ollama' ? 'local' : 'cloud'}); ${decision.reason}${decision.fallback ? ` Fallback used after ${decision.fallbackReason || 'provider failure'}.` : ''}`, `AI मॉडल राउटरने ${decision.selectedModel?.name || decision.selectedModel?.id} निवडले.`, startMs);
+  }
 
   if (stepScan) {
     stepScan.status = 'done';
