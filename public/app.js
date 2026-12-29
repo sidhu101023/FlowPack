@@ -26,6 +26,18 @@ const state = {
   monitorTargetPath: '',
   monitorTaskDescription: '',
   orgExecFilter: 'all',
+  n8n: {
+    status: null,
+    workflows: [],
+    selectedWorkflowId: null,
+    connectionResult: null,
+    lastError: null,
+    lastTriggerResult: null,
+    webhookPathDraft: '',
+    webhookMethodDraft: 'POST',
+    payloadDraft: '{}',
+    busy: false
+  },
   history: [],
   selectedFolder: ''
   ,availableFolders: []
@@ -291,6 +303,9 @@ function switchTab(tabName) {
     }
   } else if (tabName === 'audit') {
     loadAuditRuns();
+  } else if (tabName === 'n8n') {
+    renderN8n();
+    loadN8nStatus();
   }
 }
 
@@ -360,6 +375,277 @@ async function loadAuditRuns() {
 
   renderAudit();
   if (state.activeTab === 'monitor') renderMonitor();
+}
+
+// N8N INTEGRATION VIEW & ACTIONS
+async function loadN8nStatus() {
+  try {
+    const res = await api('/api/integrations/n8n/status');
+    state.n8n.status = res.status;
+    if (res.status?.configured) {
+      await loadN8nWorkflows({ silentError: true });
+    }
+  } catch (err) {
+    state.n8n.lastError = err.message;
+  }
+  if (state.activeTab === 'n8n') renderN8n();
+}
+
+async function testN8nConnection() {
+  state.n8n.busy = true;
+  state.n8n.lastError = null;
+  state.n8n.connectionResult = null;
+  renderN8n();
+  try {
+    const res = await api('/api/integrations/n8n/test', { method: 'POST', body: '{}' });
+    state.n8n.connectionResult = res;
+    showToast(res.message || 'Connected to n8n instance.');
+    await loadN8nWorkflows({ silentError: true });
+  } catch (err) {
+    state.n8n.connectionResult = { ok: false, connected: false, message: err.message };
+    state.n8n.lastError = err.message;
+    showToast(err.message);
+  } finally {
+    state.n8n.busy = false;
+    renderN8n();
+  }
+}
+
+async function loadN8nWorkflows({ silentError = false } = {}) {
+  try {
+    const res = await api('/api/integrations/n8n/workflows');
+    state.n8n.workflows = Array.isArray(res.workflows) ? res.workflows : [];
+    state.n8n.lastError = null;
+    if (state.n8n.selectedWorkflowId) {
+      const selected = state.n8n.workflows.find((w) => w.id === state.n8n.selectedWorkflowId);
+      if (selected) {
+        state.n8n.webhookPathDraft = selected.webhookPath || '';
+        state.n8n.webhookMethodDraft = selected.webhookMethod || 'POST';
+      } else {
+        state.n8n.selectedWorkflowId = null;
+      }
+    }
+  } catch (err) {
+    if (!silentError) {
+      state.n8n.lastError = err.message;
+      showToast(err.message);
+    }
+  }
+  if (state.activeTab === 'n8n') renderN8n();
+}
+
+function selectN8nWorkflow(workflowId) {
+  const wf = state.n8n.workflows.find((item) => item.id === workflowId);
+  if (!wf) return;
+  state.n8n.selectedWorkflowId = wf.id;
+  state.n8n.webhookPathDraft = wf.webhookPath || '';
+  state.n8n.webhookMethodDraft = wf.webhookMethod || 'POST';
+  state.n8n.lastTriggerResult = null;
+  state.n8n.lastError = null;
+  renderN8n();
+}
+
+async function saveN8nWebhook() {
+  const wf = state.n8n.workflows.find((item) => item.id === state.n8n.selectedWorkflowId);
+  if (!wf) return;
+  const pathEl = document.getElementById('n8n-webhook-path');
+  const methodEl = document.getElementById('n8n-webhook-method');
+  const webhookPath = pathEl ? pathEl.value.trim() : state.n8n.webhookPathDraft;
+  const method = methodEl ? methodEl.value : state.n8n.webhookMethodDraft;
+  state.n8n.webhookPathDraft = webhookPath;
+  state.n8n.webhookMethodDraft = method;
+  state.n8n.busy = true;
+  state.n8n.lastError = null;
+  renderN8n();
+  try {
+    await api(`/api/integrations/n8n/workflows/${encodeURIComponent(wf.id)}/webhook`, {
+      method: 'PUT',
+      body: JSON.stringify({ webhookPath, method, workflowName: wf.name })
+    });
+    showToast(`Saved webhook trigger for "${wf.name}".`);
+    await loadN8nStatus();
+  } catch (err) {
+    state.n8n.lastError = err.message;
+    showToast(err.message);
+  } finally {
+    state.n8n.busy = false;
+    renderN8n();
+  }
+}
+
+async function removeN8nWebhook() {
+  const wf = state.n8n.workflows.find((item) => item.id === state.n8n.selectedWorkflowId);
+  if (!wf) return;
+  state.n8n.busy = true;
+  state.n8n.lastError = null;
+  renderN8n();
+  try {
+    await api(`/api/integrations/n8n/workflows/${encodeURIComponent(wf.id)}/webhook`, { method: 'DELETE' });
+    state.n8n.webhookPathDraft = '';
+    showToast(`Removed webhook configuration for "${wf.name}".`);
+    await loadN8nStatus();
+  } catch (err) {
+    state.n8n.lastError = err.message;
+    showToast(err.message);
+  } finally {
+    state.n8n.busy = false;
+    renderN8n();
+  }
+}
+
+async function triggerN8nWorkflow() {
+  const wf = state.n8n.workflows.find((item) => item.id === state.n8n.selectedWorkflowId);
+  if (!wf || !wf.webhookConfigured) return;
+  const payloadEl = document.getElementById('n8n-trigger-payload');
+  const rawPayload = payloadEl ? payloadEl.value : state.n8n.payloadDraft;
+  state.n8n.payloadDraft = rawPayload;
+  let parsedPayload = {};
+  if (rawPayload && rawPayload.trim()) {
+    try {
+      parsedPayload = JSON.parse(rawPayload);
+    } catch (err) {
+      state.n8n.lastError = `Invalid JSON payload: ${err.message}`;
+      renderN8n();
+      return;
+    }
+    if (!parsedPayload || typeof parsedPayload !== 'object' || Array.isArray(parsedPayload)) {
+      state.n8n.lastError = 'Trigger payload must be a JSON object.';
+      renderN8n();
+      return;
+    }
+  }
+  if (!window.confirm(`Trigger configured n8n webhook for "${wf.name}" (${wf.webhookMethod} /${wf.webhookPath})?`)) {
+    return;
+  }
+  state.n8n.busy = true;
+  state.n8n.lastError = null;
+  state.n8n.lastTriggerResult = null;
+  renderN8n();
+  try {
+    const res = await fetch(`/api/integrations/n8n/workflows/${encodeURIComponent(wf.id)}/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, payload: parsedPayload })
+    });
+    const data = await res.json();
+    state.n8n.lastTriggerResult = data;
+    if (!res.ok || data.ok === false) {
+      state.n8n.lastError = data.message || data.error || `Trigger failed (HTTP ${res.status})`;
+      showToast(state.n8n.lastError);
+    } else {
+      showToast(data.executionStatus === 'completed'
+        ? 'n8n workflow reported completion.'
+        : 'n8n webhook request accepted.');
+    }
+  } catch (err) {
+    state.n8n.lastError = err.message;
+    state.n8n.lastTriggerResult = { ok: false, executionStatus: 'failed', executionCompleted: false, message: err.message };
+    showToast(err.message);
+  } finally {
+    state.n8n.busy = false;
+    renderN8n();
+  }
+}
+
+function renderN8n() {
+  const root = document.getElementById('n8n-content');
+  if (!root) return;
+  const n8n = state.n8n;
+  const st = n8n.status || {};
+  const selected = n8n.workflows.find((w) => w.id === n8n.selectedWorkflowId) || null;
+  const conn = n8n.connectionResult;
+  const triggerRes = n8n.lastTriggerResult;
+  const statusTag = (executionStatus) => {
+    if (executionStatus === 'completed') return 'tag-green';
+    if (executionStatus === 'accepted' || executionStatus === 'response_received') return 'tag-blue';
+    return 'tag-red';
+  };
+  const formattedResponse = triggerRes?.response !== undefined
+    ? (typeof triggerRes.response === 'string' ? triggerRes.response : JSON.stringify(triggerRes.response, null, 2))
+    : '';
+
+  root.innerHTML = `<h1 class="page-heading">n8n Integration</h1>
+    <p class="muted-text">Connect an external n8n instance using backend environment variables (<code>N8N_BASE_URL</code> and <code>N8N_API_KEY</code>). API keys are never sent to the browser.</p>
+    ${n8n.lastError ? `<div class="safety-card safety-red" style="margin:12px 0;padding:10px 14px;" role="alert">${escHtml(n8n.lastError)}</div>` : ''}
+    <div class="monitor-grid redesigned-monitor-grid" style="margin-top:14px;">
+      <div class="monitor-col">
+        <section class="card panel-card">
+          <h3>Connection Settings</h3>
+          <div class="metrics-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <span class="tag-pill ${st.baseUrlValid ? 'tag-green' : 'tag-red'}">N8N_BASE_URL: ${st.baseUrlValid ? escHtml(st.baseUrlOrigin || 'configured') : 'not configured'}</span>
+            <span class="tag-pill ${st.apiKeyConfigured ? 'tag-green' : 'tag-red'}">N8N_API_KEY: ${st.apiKeyConfigured ? 'configured (hidden)' : 'missing'}</span>
+            <span class="tag-pill">Timeout: ${Number(st.timeoutMs || 10000)} ms</span>
+          </div>
+          ${st.baseUrlError ? `<p class="muted-text">${escHtml(st.baseUrlError)}</p>` : ''}
+          <div class="workflow-task-actions">
+            <button class="btn btn-primary" id="btn-n8n-test" ${n8n.busy ? 'disabled' : ''}>Test Connection</button>
+            <button class="btn btn-outline" id="btn-n8n-refresh" ${n8n.busy || !st.configured ? 'disabled' : ''}>Refresh Workflows</button>
+          </div>
+          ${conn ? `<p style="margin-top:10px;"><span class="tag-pill ${conn.connected ? 'tag-green' : 'tag-red'}">${conn.connected ? 'Connected' : 'Disconnected'}</span> ${escHtml(conn.message || '')}${conn.latencyMs !== undefined ? ` <small class="muted-text">(${Number(conn.latencyMs)} ms)</small>` : ''}</p>` : ''}
+        </section>
+
+        <section class="card panel-card">
+          <h3>Available Workflows (${n8n.workflows.length})</h3>
+          <div id="n8n-workflows-list" class="log-list" style="max-height:360px;overflow-y:auto;">
+            ${n8n.workflows.length
+              ? n8n.workflows.map((wf) => `<div class="agent-history-item" style="${selected?.id === wf.id ? 'border-color:var(--accent,#2563eb);' : ''}">
+                  <div>
+                    <strong>${escHtml(wf.name)}</strong>
+                    <div class="muted-text">ID: <code>${escHtml(wf.id)}</code></div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                      <span class="tag-pill ${wf.active ? 'tag-green' : 'tag-amber'}">${wf.active ? 'Active' : 'Inactive'}</span>
+                      <span class="tag-pill ${wf.webhookConfigured ? 'tag-blue' : ''}">${wf.webhookConfigured ? `Webhook: /${escHtml(wf.webhookPath)}` : 'No webhook configured'}</span>
+                    </div>
+                  </div>
+                  <button class="btn ${selected?.id === wf.id ? 'btn-primary' : 'btn-outline'} btn-sm" data-n8n-select-id="${escHtml(wf.id)}">${selected?.id === wf.id ? 'Selected' : 'Select'}</button>
+                </div>`).join('')
+              : `<p class="muted-text">${st.configured ? 'No workflows loaded yet. Click Test Connection or Refresh Workflows.' : 'Set N8N_BASE_URL and N8N_API_KEY in .env and restart FlowPack.'}</p>`}
+          </div>
+        </section>
+      </div>
+
+      <div class="monitor-col">
+        <section class="card panel-card">
+          <h3>Trigger Selected Workflow</h3>
+          ${!selected
+            ? '<p class="muted-text">Select a workflow from Available Workflows to configure its webhook trigger and run it.</p>'
+            : `<p><strong>${escHtml(selected.name)}</strong> (<code>${escHtml(selected.id)}</code>)</p>
+               <label for="n8n-webhook-path">Configured Webhook Path (relative to <code>N8N_BASE_URL</code>)</label>
+               <input id="n8n-webhook-path" type="text" maxlength="512" placeholder="webhook/my-workflow" value="${escHtml(n8n.webhookPathDraft)}" ${n8n.busy ? 'disabled' : ''} style="width:100%;margin:6px 0 10px;" />
+               <label for="n8n-webhook-method">HTTP Method</label>
+               <select id="n8n-webhook-method" ${n8n.busy ? 'disabled' : ''} style="margin:6px 0 10px;">
+                 <option value="POST" ${n8n.webhookMethodDraft === 'POST' ? 'selected' : ''}>POST</option>
+                 <option value="GET" ${n8n.webhookMethodDraft === 'GET' ? 'selected' : ''}>GET</option>
+               </select>
+               <div class="workflow-task-actions" style="margin-bottom:14px;">
+                 <button class="btn btn-outline" id="btn-n8n-save-webhook" ${n8n.busy ? 'disabled' : ''}>Save Webhook Config</button>
+                 <button class="btn btn-outline" id="btn-n8n-remove-webhook" ${n8n.busy || !selected.webhookConfigured ? 'disabled' : ''}>Remove Webhook</button>
+               </div>
+               <label for="n8n-trigger-payload">JSON Payload (POST only)</label>
+               <textarea id="n8n-trigger-payload" rows="4" ${n8n.busy || selected.webhookMethod === 'GET' ? 'disabled' : ''} style="width:100%;margin:6px 0 10px;font-family:Consolas,monospace;">${escHtml(n8n.payloadDraft)}</textarea>
+               <div class="workflow-task-actions">
+                 <button class="btn btn-primary" id="btn-n8n-trigger" ${n8n.busy || !selected.webhookConfigured ? 'disabled' : ''}>Trigger Workflow</button>
+                 ${!selected.webhookConfigured ? '<span class="muted-text">Save a webhook path first.</span>' : ''}
+               </div>`}
+        </section>
+
+        <section class="card panel-card">
+          <h3>Execution Result</h3>
+          <div id="n8n-last-result">
+            ${!triggerRes
+              ? '<p class="muted-text">Webhook responses and execution outcomes appear here. Accepted requests are distinguished from completed executions.</p>'
+              : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                  <span class="tag-pill ${statusTag(triggerRes.executionStatus)}">${escHtml(triggerRes.executionStatus || 'unknown')}</span>
+                  ${triggerRes.httpStatus ? `<span class="tag-pill">HTTP ${Number(triggerRes.httpStatus)}</span>` : ''}
+                  ${triggerRes.executionId ? `<code>Execution: ${escHtml(triggerRes.executionId)}</code>` : ''}
+                  ${triggerRes.durationMs !== undefined ? `<small class="muted-text">${Number(triggerRes.durationMs)} ms</small>` : ''}
+                </div>
+                <p><strong>${triggerRes.executionCompleted ? 'Execution completed.' : 'Execution completion not confirmed.'}</strong> ${escHtml(triggerRes.message || '')}</p>
+                ${formattedResponse ? `<pre style="max-height:220px;overflow:auto;">${escHtml(formattedResponse)}</pre>` : ''}`}
+          </div>
+        </section>
+      </div>
+    </div>`;
 }
 
 // GALLERY RENDER
@@ -1472,6 +1758,28 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-topbar-reset-demo').addEventListener('click', () => {
     resetSandboxDemo({ resetAllData: false });
   });
+
+  // n8n integration delegation
+  const viewN8n = document.getElementById('view-n8n');
+  if (viewN8n) {
+    viewN8n.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.id === 'btn-n8n-test') testN8nConnection();
+      else if (btn.id === 'btn-n8n-refresh') loadN8nWorkflows();
+      else if (btn.dataset.n8nSelectId) selectN8nWorkflow(btn.dataset.n8nSelectId);
+      else if (btn.id === 'btn-n8n-save-webhook') saveN8nWebhook();
+      else if (btn.id === 'btn-n8n-remove-webhook') removeN8nWebhook();
+      else if (btn.id === 'btn-n8n-trigger') triggerN8nWorkflow();
+    });
+    viewN8n.addEventListener('input', (e) => {
+      if (e.target.id === 'n8n-webhook-path') state.n8n.webhookPathDraft = e.target.value;
+      if (e.target.id === 'n8n-trigger-payload') state.n8n.payloadDraft = e.target.value;
+    });
+    viewN8n.addEventListener('change', (e) => {
+      if (e.target.id === 'n8n-webhook-method') state.n8n.webhookMethodDraft = e.target.value;
+    });
+  }
 
   // Settings Modal
   document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
