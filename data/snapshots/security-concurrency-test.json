@@ -1,0 +1,36 @@
+{
+  "runId": "security-concurrency-test",
+  "updatedAt": "2026-12-29T10:42:21.576Z",
+  "entries": [
+    {
+      "action": "AGENT_MOVE",
+      "beforePath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\input\\changing.txt",
+      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\output\\changing.txt",
+      "existedBefore": false,
+      "beforeContentBase64": "aW5pdGlhbA==",
+      "sourceContentBase64": "aW5pdGlhbA==",
+      "actionId": null,
+      "recordedAt": "2026-12-29T10:42:21.037Z"
+    },
+    {
+      "action": "WRITE",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\output\\copy-race.txt",
+      "existedBefore": false,
+      "beforeContentBase64": null,
+      "afterContentBase64": "Y29weSBzb3VyY2U=",
+      "actionId": null,
+      "recordedAt": "2026-12-29T10:42:21.490Z"
+    },
+    {
+      "action": "AGENT_MOVE",
+      "beforePath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\input\\rename-delete.txt",
+      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\output\\rename-delete.txt",
+      "existedBefore": false,
+      "beforeContentBase64": "b25lIHNhZmUgY29weQ==",
+      "sourceContentBase64": "b25lIHNhZmUgY29weQ==",
+      "actionId": null,
+      "recordedAt": "2026-12-29T10:42:21.572Z"
+    }
+  ]
+}

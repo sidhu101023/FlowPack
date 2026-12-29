@@ -3,6 +3,7 @@ const { OllamaProvider } = require('../../src/providers/ollamaProvider');
 const { OpenRouterProvider } = require('../../src/providers/openRouterProvider');
 const registry = require('../../src/models/modelRegistry');
 const manager = require('../../src/models/modelManager');
+const { convertContentsToMessages } = require('../../src/ollamaClient');
 
 function response(status, payload, headers = {}) { return { ok: status >= 200 && status < 300, status, json: async () => payload, headers: { get: (name) => headers[name.toLowerCase()] || null } }; }
 async function main() {
@@ -40,6 +41,14 @@ async function main() {
   const reasoningResult = await reasoningProvider.generate(routerModel, 'Follow up.', { messages: conversation, reasoning: { enabled: true }, maxTokens: 512 });
   assert.deepStrictEqual(captured.messages, conversation); assert.deepStrictEqual(captured.reasoning, { enabled: true }); assert.strictEqual(captured.max_tokens, 512);
   assert.deepStrictEqual(reasoningResult.reasoningDetails, preservedReasoning); assert.strictEqual(reasoningResult.finishReason, 'stop');
+  const toolCallProvider = new OpenRouterProvider({ apiKey: 'unit-secret', fetch: async (_url, init) => { captured = JSON.parse(init.body); return response(200, { choices: [{ message: { content: null, tool_calls: [{ id: 'call-123', type: 'function', function: { name: 'list_files', arguments: '{"path":"workspace/input"}' } }] }, finish_reason: 'tool_calls' }] }); } });
+  const toolCallResult = await toolCallProvider.generate(routerModel, 'Continue.', { messages: [{ role: 'user', content: 'List files.' }], tools: [{ type: 'function', function: { name: 'list_files', parameters: { type: 'object' } } }] });
+  assert.strictEqual(captured.tool_choice, 'auto'); assert.strictEqual(toolCallResult.toolCalls[0].id, 'call-123'); assert.strictEqual(toolCallResult.toolCalls[0].name, 'list_files');
+  const toolHistory = convertContentsToMessages([
+    { role: 'model', parts: [{ functionCall: { name: 'list_files', id: 'call-123', args: { path: 'workspace/input' } } }] },
+    { role: 'user', parts: [{ functionResponse: { name: 'list_files', response: { success: true } } }] }
+  ]);
+  assert.strictEqual(toolHistory[0].tool_calls[0].id, 'call-123'); assert.strictEqual(toolHistory[1].tool_call_id, 'call-123');
   for (const [status, code] of [[401, 'AUTHENTICATION_FAILED'], [402, 'PAYMENT_REQUIRED'], [403, 'PROVIDER_RESTRICTION'], [404, 'MODEL_NOT_FOUND'], [429, 'RATE_LIMITED'], [503, 'PROVIDER_UNAVAILABLE']]) {
     const provider = new OpenRouterProvider({ apiKey: 'unit-secret', fetch: async () => response(status, { error: { message: `safe provider detail ${status}`, metadata: { provider_name: 'provider-test', api_key: 'should-not-leak' } } }, { 'retry-after': status === 429 ? '19' : undefined }) });
     await assert.rejects(() => provider.generate(routerModel, 'test'), (error) => error.code === code && !JSON.stringify(error).includes('unit-secret') && !JSON.stringify(error).includes('should-not-leak') && (status !== 429 || (error.details.retryAfter === '19' && error.details.provider === 'provider-test')));

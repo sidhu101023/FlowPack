@@ -111,6 +111,7 @@ function convertContentsToMessages(contents) {
     throw new Error('Conversation contents must be an array.');
   }
   const messages = [];
+  const pendingCallIds = new Map();
   for (const entry of contents) {
     if (!entry || typeof entry !== 'object') continue;
     const role = entry.role === 'model' ? 'assistant' : entry.role === 'system' ? 'system' : 'user';
@@ -131,17 +132,23 @@ function convertContentsToMessages(contents) {
         const call = { function: fn };
         if (typeof part.functionCall.id === 'string' && part.functionCall.id) {
           call.id = part.functionCall.id;
+          const ids = pendingCallIds.get(fn.name) || [];
+          ids.push(call.id);
+          pendingCallIds.set(fn.name, ids);
         }
         toolCalls.push(call);
       } else if (part.functionResponse && typeof part.functionResponse.name === 'string') {
+        const responseName = part.functionResponse.name;
+        const ids = pendingCallIds.get(responseName) || [];
+        const callId = typeof part.functionResponse.id === 'string' ? part.functionResponse.id : ids.shift();
+        if (ids.length) pendingCallIds.set(responseName, ids); else pendingCallIds.delete(responseName);
         const toolMessage = {
           role: 'tool',
-          tool_name: part.functionResponse.name,
+          name: responseName,
+          tool_name: responseName,
           content: serializeToolResponse(part.functionResponse.response)
         };
-        if (typeof part.functionResponse.id === 'string' && part.functionResponse.id) {
-          toolMessage.tool_call_id = part.functionResponse.id;
-        }
+        if (callId) toolMessage.tool_call_id = callId;
         toolResponses.push(toolMessage);
       }
     }

@@ -1,32 +1,20 @@
 /** Workflow planning adapter. Gemini is primary when configured; offline planning is explicit. */
 const path = require('path');
-const { GeminiClient } = require('./geminiClient');
+const { HybridRouterClient } = require('./models/hybridRouterClient');
 
 function getActivePlannerProvider() {
   if (String(process.env.PLANNER_MODE || '').toLowerCase() === 'offline') return { mode: 'offline', label: 'Offline Adaptive Planner (explicit)' };
-  if (process.env.GEMINI_API_KEY) return { mode: 'gemini', label: `Google Gemini API (${process.env.GEMINI_MODEL || 'model configured in .env'})` };
-  if (process.env.OLLAMA_URL) return { mode: 'ollama', label: `Local Ollama (${process.env.OLLAMA_MODEL || 'llama3.2'})` };
-  return { mode: 'offline', label: 'Offline Adaptive Planner (Gemini not configured)' };
+  return { mode: 'hybrid-router', label: 'Hybrid Model Router' };
 }
 
 async function planFileOrganization({ workflow, files }) {
   const provider = getActivePlannerProvider();
-  if (provider.mode === 'gemini') {
-    const client = new GeminiClient();
-    const prompt = `Plan file organization for ${workflow.name}. Return only JSON with summaryEn, summaryMr, mappings [{source,targetName,category}]. Use only the actual paths listed. Do not invent file contents. Files: ${JSON.stringify(files.map((file) => file.relPath))}`;
-    const response = await client.aiRequestJson(prompt);
-    if (!Array.isArray(response.mappings) || response.mappings.length !== files.length) throw new Error('Gemini returned an invalid workflow mapping; no offline plan was substituted.');
-    return { provider: provider.label, ...response };
-  }
-  if (provider.mode === 'ollama') {
-    const baseUrl = process.env.OLLAMA_URL.replace(/\/$/, '');
-    const resp = await fetch(`${baseUrl}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: process.env.OLLAMA_MODEL || 'llama3.2', prompt: `Classify and rename these files into JSON {mappings:[{source,targetName,category}]}: ${JSON.stringify(files.map((f) => f.relPath))}`, format: 'json', stream: false }) });
-    if (!resp.ok) throw new Error(`Ollama planning failed (${resp.status}).`);
-    const parsed = JSON.parse((await resp.json()).response || '{}');
-    if (Array.isArray(parsed.mappings) && parsed.mappings.length === files.length) return { provider: provider.label, summaryEn: parsed.summaryEn || 'Planned using local Ollama.', summaryMr: parsed.summaryMr || '', mappings: parsed.mappings };
-    throw new Error('Ollama returned an invalid workflow mapping.');
-  }
-  return buildDeterministicPlan(workflow, files, provider.label);
+  if (provider.mode === 'offline') return buildDeterministicPlan(workflow, files, provider.label);
+  const prompt = `Plan file organization for ${workflow.name}. Return only JSON with summaryEn, summaryMr, mappings [{source,targetName,category}]. Use only the actual paths listed. Do not invent file contents. Files: ${JSON.stringify(files.map((file) => file.relPath))}`;
+  const client = new HybridRouterClient({ instruction: prompt });
+  const response = await client.aiRequestJson(prompt, { taskType: 'FILE_CLASSIFICATION' });
+  if (!Array.isArray(response.mappings) || response.mappings.length !== files.length) throw Object.assign(new Error('Hybrid model returned an invalid workflow mapping; no offline plan was substituted.'), { code: 'INVALID_RESPONSE' });
+  return { provider: client.lastDecision?.selectedModel?.name || provider.label, modelDecision: client.lastDecision, ...response };
 }
 
 function buildDeterministicPlan(workflow, files, providerLabel) {
