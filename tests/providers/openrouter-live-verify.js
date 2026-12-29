@@ -4,7 +4,6 @@ const manager = require('../../src/models/modelManager');
 const registry = require('../../src/models/modelRegistry');
 
 const expected = [
-  { id: 'cloud-nemotron-ultra', keyEnv: 'OPENROUTER_API_KEY_NEMOTRON_ULTRA', label: 'Nemotron 3 Ultra' },
   { id: 'cloud-gemma-26b', keyEnv: 'OPENROUTER_API_KEY_GEMMA', label: 'Gemma 4 26B A4B' },
   { id: 'cloud-nemotron-lightning', keyEnv: 'OPENROUTER_API_KEY_NEMOTRON_LIGHTNING', label: 'Nemotron 3.5 Lightning' }
 ];

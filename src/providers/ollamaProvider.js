@@ -22,7 +22,7 @@ class OllamaProvider {
   async generate(model, prompt, options = {}) {
     const client = new OllamaClient({ baseUrl: model.baseUrl, model: model.modelName, timeoutMs: options.timeoutMs || this.timeoutMs, retries: options.retries ?? 0, fetch: this.fetch });
     const parsed = await client.generate(options.contents || prompt, options.toolDeclarations || [], options);
-    return { response: parsed.text, toolCalls: parsed.functionCalls || [], usage: { promptTokens: null, completionTokens: null, totalDuration: null } };
+    return { response: parsed.text, toolCalls: parsed.functionCalls || [], usage: parsed.usage || { promptTokens: null, completionTokens: null, totalDuration: null } };
   }
   async test(model) { return this.checkAvailability(model); }
 }

@@ -58,6 +58,7 @@ class OpenRouterProvider {
     if (Number.isFinite(options.temperature)) body.temperature = options.temperature;
     if (Number.isInteger(options.maxTokens) && options.maxTokens > 0) body.max_tokens = options.maxTokens;
     if (options.reasoning && typeof options.reasoning === 'object') body.reasoning = options.reasoning;
+    else if (model.id === 'cloud-nemotron-lightning') body.reasoning = { effort: 'none' };
     if (Array.isArray(options.tools) && options.tools.length) { body.tools = options.tools; body.tool_choice = 'auto'; }
     try {
       response = await this.fetch(`${model.baseUrl.replace(/\/+$/, '')}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost', 'X-Title': 'FlowPack' }, body: JSON.stringify(body), signal: controller.signal });
@@ -73,14 +74,17 @@ class OpenRouterProvider {
         name: String(call?.function?.name || ''),
         args: typeof call?.function?.arguments === 'string' ? JSON.parse(call.function.arguments) : (call?.function?.arguments || {})
       })).filter((call) => call.name);
-      if (typeof content !== 'string' && !toolCalls.length) {
-        const invalid = new Error('OpenRouter returned an HTTP response without text or a valid tool call.');
+      const finishReason = choice?.finish_reason;
+      const hasText = typeof content === 'string' && content.trim().length > 0;
+      const validToolCall = toolCalls.length > 0 && finishReason === 'tool_calls';
+      if ((!hasText && !validToolCall) || (!toolCalls.length && finishReason !== 'stop')) {
+        const invalid = new Error('OpenRouter returned no usable final response or did not complete successfully.');
         invalid.code = 'INVALID_RESPONSE';
         invalid.status = response.status;
-        invalid.details = { httpStatus: response.status, requestDurationMs: Date.now() - startedAt, headers: this.responseHeaders(response), provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, responseBody: this.safeValue(responseBody, apiKey, 0, options.captureReasoning === true) };
+        invalid.details = { httpStatus: response.status, requestDurationMs: Date.now() - startedAt, finishReason: finishReason ?? null, headers: this.responseHeaders(response), provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, responseBody: this.safeValue(responseBody, apiKey, 0, options.captureReasoning === true) };
         throw invalid;
       }
-      return { response: typeof content === 'string' ? content : '', toolCalls, message, reasoningDetails: message?.reasoning_details ?? null, finishReason: choice?.finish_reason ?? null, usage: responseBody.usage || null, httpStatus: response.status, provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, requestDurationMs: Date.now() - startedAt };
+      return { response: hasText ? content : '', toolCalls, message, reasoningDetails: message?.reasoning_details ?? null, finishReason, usage: responseBody.usage || null, httpStatus: response.status, provider: responseBody?.provider || response.headers?.get?.('x-openrouter-provider') || null, requestDurationMs: Date.now() - startedAt };
     } catch (error) {
       if (error?.name === 'AbortError') { const timeout = new Error(`OpenRouter request timed out after ${options.timeoutMs || this.timeoutMs}ms.`); timeout.code = 'TIMEOUT'; throw timeout; }
       if (error?.code && response) throw error;

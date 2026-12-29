@@ -40,7 +40,8 @@ function readConfiguration() {
         contextWindow: Number.isFinite(entry.contextWindow) ? entry.contextWindow : null,
         maxOutputTokens: Number.isFinite(entry.maxOutputTokens) ? entry.maxOutputTokens : null,
         preferredFor: Array.isArray(entry.preferredFor) ? entry.preferredFor : [], priority: Number(entry.priority || 0),
-        costTier: entry.costTier || 'unknown', latencyTier: entry.latencyTier || 'unknown' });
+        costTier: entry.costTier || 'unknown', latencyTier: entry.latencyTier || 'unknown', resourceTier: Number.isFinite(entry.resourceTier) ? entry.resourceTier : null,
+        fallbackEligible: entry.fallbackEligible !== false });
     }
   }
   return all;

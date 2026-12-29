@@ -217,7 +217,12 @@ function normalizeOllamaResponse(payload) {
   return {
     content: { role: 'model', parts },
     text,
-    functionCalls
+    functionCalls,
+    usage: {
+      promptTokens: Number.isFinite(payload.prompt_eval_count) ? payload.prompt_eval_count : null,
+      completionTokens: Number.isFinite(payload.eval_count) ? payload.eval_count : null,
+      totalDuration: Number.isFinite(payload.total_duration) ? payload.total_duration : null
+    }
   };
 }
 
@@ -314,7 +319,11 @@ class OllamaClient {
       }
     }
 
-    throw new Error(`Ollama request failed: ${lastError?.message || 'Unknown Ollama API error.'}`);
+    const finalError = new Error(`Ollama request failed: ${lastError?.message || 'Unknown Ollama API error.'}`);
+    if (lastError?.code === 'OLLAMA_TIMEOUT' || lastError?.code === 'TIMEOUT') finalError.code = 'TIMEOUT';
+    else if (lastError?.code) finalError.code = lastError.code;
+    if (lastError?.status) finalError.status = lastError.status;
+    throw finalError;
   }
 }
 

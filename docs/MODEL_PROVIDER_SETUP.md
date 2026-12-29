@@ -1,6 +1,6 @@
 # FlowPack model provider setup
 
-FlowPack exposes three independent Ollama laptops and three independent OpenRouter models through the model API. Each check and request uses only that model's URL and, for cloud entries, only its assigned API key. Existing Gemini, agent, and planner integrations remain available; hybrid task assignment is not part of this setup.
+FlowPack exposes three independent Ollama laptops and two independent OpenRouter models through the model API. Each check and request uses only that model's URL and, for cloud entries, only its assigned API key. Existing Gemini, agent, and planner integrations remain available; hybrid task assignment is not part of this setup.
 
 ## Where to enter the values
 
@@ -18,10 +18,9 @@ Edit `config/models.json`:
 
 The model `baseUrl` wins. If it is blank, FlowPack falls back to `OLLAMA_BASE_URL`, then the legacy `OLLAMA_URL`, then the old `ollama.baseUrl` section value. Thus older single-laptop settings continue to work. The fallback should only be used for a model intentionally hosted at that one shared address.
 
-Put the three real OpenRouter keys only in `.env`, each under the variable named by its model's `apiKeyEnv`:
+Put the two real OpenRouter keys only in `.env`, each under the variable named by its model's `apiKeyEnv`:
 
 ```dotenv
-OPENROUTER_API_KEY_NEMOTRON_ULTRA=
 OPENROUTER_API_KEY_GEMMA=
 OPENROUTER_API_KEY_NEMOTRON_LIGHTNING=
 ```
@@ -61,13 +60,6 @@ Each model uses only its assigned variable. A missing dedicated key does not fal
   "openrouter": {
     "baseUrl": "https://openrouter.ai/api/v1",
     "models": [
-      {
-        "id": "cloud-nemotron-ultra",
-        "name": "NVIDIA Nemotron 3 Ultra",
-        "modelName": "",
-        "apiKeyEnv": "OPENROUTER_API_KEY_NEMOTRON_ULTRA",
-        "enabled": true
-      },
       {
         "id": "cloud-gemma-26b",
         "name": "Google Gemma 4 26B A4B",
@@ -131,7 +123,6 @@ Invoke-RestMethod http://localhost:3456/api/models
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/local-qwen3-8b/test
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/local-qwen3-4b/test
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/local-llama-3.2-3b/test
-Invoke-RestMethod -Method Post http://localhost:3456/api/models/cloud-nemotron-ultra/test
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/cloud-gemma-26b/test
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/cloud-nemotron-lightning/test
 Invoke-RestMethod -Method Post http://localhost:3456/api/models/test-all

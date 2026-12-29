@@ -49,14 +49,18 @@ class HybridRouterClient {
     this.assertConfigured();
     const text = flattenContents(contents);
     const instruction = this.instruction || text;
+    const expectedOutputFormat = options.expectedOutputFormat || (tools.length ? 'tool_calls_or_text' : 'json');
+    const baseCapabilities = tools.length ? ['tool_calling'] : (Array.isArray(options.requiredCapabilities) ? options.requiredCapabilities : []);
+    const requiredCapabilities = expectedOutputFormat === 'json' ? [...new Set([...baseCapabilities, 'structured_output'])] : baseCapabilities;
     const input = {
       instruction,
       text: instruction,
       prompt: lastUserText(contents).slice(0, 12000) || 'Continue the FlowPack conversation.',
       taskType: options.taskType,
       localOnly: options.localOnly ?? (this.localOnly || localOnlyRequest(instruction)),
-      requiredCapabilities: tools.length ? ['tool_calling'] : (options.requiredCapabilities || []),
-      expectedOutputFormat: options.expectedOutputFormat || (tools.length ? 'tool_calls_or_text' : 'json')
+      excludedModelIds: Array.isArray(options.excludedModelIds) ? options.excludedModelIds : [],
+      requiredCapabilities,
+      expectedOutputFormat
     };
     const routing = this.router.getRoutingDecision(input);
     const providerOptions = {
@@ -95,14 +99,21 @@ class HybridRouterClient {
   generate(contents, tools = [], options = {}) { return this.run(contents, tools, options); }
 
   async aiRequestJson(prompt, options = {}) {
-    const result = await this.run([{ role: 'user', parts: [{ text: String(prompt || '') }] }], [], { taskType: 'AGENTIC_PLANNING', expectedOutputFormat: 'json', ...options });
-    try { return JSON.parse(result.text); }
-    catch {
-      const error = new Error('Hybrid model returned invalid JSON.');
-      error.code = 'INVALID_RESPONSE';
-      error.routingDecision = result.routingDecision;
-      throw error;
+    const maxAttempts = Number(options.maxAttempts || 3);
+    const excludedModelIds = Array.isArray(options.excludedModelIds) ? [...options.excludedModelIds] : [];
+    let lastError = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const result = await this.run([{ role: 'user', parts: [{ text: String(prompt || '') }] }], [], { taskType: 'AGENTIC_PLANNING', expectedOutputFormat: 'json', ...options, excludedModelIds });
+      try { return JSON.parse(result.text); }
+      catch {
+        lastError = new Error('Hybrid model returned invalid JSON.');
+        lastError.code = 'INVALID_RESPONSE';
+        lastError.routingDecision = result.routingDecision;
+        if (result.modelId && !excludedModelIds.includes(result.modelId)) excludedModelIds.push(result.modelId);
+        if (attempt >= maxAttempts) throw lastError;
+      }
     }
+    throw lastError;
   }
 
   async generateText(prompt, options = {}) {

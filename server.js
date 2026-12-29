@@ -34,6 +34,7 @@ const { checkSupabaseConnection } = require('./src/supabaseClient');
 const persistenceRoutes = require('./src/routes/persistenceRoutes');
 const modelRoutes = require('./src/routes/modelRoutes');
 const n8nRoutes = require('./src/routes/n8nRoutes');
+const routerRoutes = require('./src/routes/routerRoutes');
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
 const { normalizeConfig: normalizeProtectedConfig, saveProtectedResourceConfig, getProtectedResourceConfig } = require('./src/protectedResourceConfig');
@@ -70,6 +71,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/api/persistence', persistenceRoutes);
 app.use('/api/integrations/n8n', n8nRoutes);
 app.use('/api/models', modelRoutes);
+app.use('/api/router', routerRoutes);
 function sendApiError(res, status, code, message) {
   return res.status(status).json({ ok: false, error: { code, message } });
 }

@@ -5,6 +5,120 @@
     "workflowName": "Weekly Progress Report Generator",
     "instruction": "Summarize this week progress.",
     "status": "completed",
+    "completedAt": "2026-12-29T17:24:23.588Z",
+    "timeline": [
+      {
+        "id": "8c4b6ac3-c3fd-417a-986e-58399c4586e3",
+        "at": "2026-12-29T17:24:23.728Z",
+        "type": "kept",
+        "description": "User kept the completed workflow output."
+      }
+    ],
+    "results": [],
+    "toolCalls": 2,
+    "generatedPaths": [],
+    "reviewDecision": "kept",
+    "keptAt": "2026-12-29T17:24:23.728Z"
+  },
+  {
+    "id": "agent-review-undo-test",
+    "workflowId": "college-submission-organizer",
+    "workflowName": "College Submission Organizer",
+    "instruction": "Undo this test result",
+    "status": "completed",
+    "completedAt": "2026-12-29T17:24:22.959Z",
+    "timeline": [
+      {
+        "id": "5e8f8ca3-256e-4eb6-83a0-d21f5ecc4455",
+        "at": "2026-12-29T17:24:23.199Z",
+        "type": "undone",
+        "description": "Undo All safely reverted 1 filesystem change(s).",
+        "result": {
+          "reverted": [
+            "Removed created file output_submission\\review_undo_test.txt"
+          ],
+          "skipped": []
+        }
+      }
+    ],
+    "results": [],
+    "toolCalls": 1,
+    "generatedPaths": [
+      "./sandbox_demo/output_submission/review_undo_test.txt"
+    ],
+    "undoInProgress": false,
+    "undoResults": {
+      "reverted": [
+        "Removed created file output_submission\\review_undo_test.txt"
+      ],
+      "skipped": []
+    },
+    "reviewDecision": "reverted",
+    "undoneAt": "2026-12-29T17:24:23.199Z"
+  },
+  {
+    "id": "agent-review-keep-test",
+    "workflowId": "weekly-progress-report",
+    "workflowName": "Weekly Progress Report Generator",
+    "instruction": "Summarize this week progress.",
+    "status": "completed",
+    "completedAt": "2026-12-29T17:03:57.252Z",
+    "timeline": [
+      {
+        "id": "a94bd9d5-8836-4428-ab1b-fbf9fc85949a",
+        "at": "2026-12-29T17:03:57.585Z",
+        "type": "kept",
+        "description": "User kept the completed workflow output."
+      }
+    ],
+    "results": [],
+    "toolCalls": 2,
+    "generatedPaths": [],
+    "reviewDecision": "kept",
+    "keptAt": "2026-12-29T17:03:57.585Z"
+  },
+  {
+    "id": "agent-review-undo-test",
+    "workflowId": "college-submission-organizer",
+    "workflowName": "College Submission Organizer",
+    "instruction": "Undo this test result",
+    "status": "completed",
+    "completedAt": "2026-12-29T17:03:55.877Z",
+    "timeline": [
+      {
+        "id": "84da0b00-2e2e-4a9c-9eca-a7adf6585731",
+        "at": "2026-12-29T17:03:56.631Z",
+        "type": "undone",
+        "description": "Undo All safely reverted 1 filesystem change(s).",
+        "result": {
+          "reverted": [
+            "Removed created file output_submission\\review_undo_test.txt"
+          ],
+          "skipped": []
+        }
+      }
+    ],
+    "results": [],
+    "toolCalls": 1,
+    "generatedPaths": [
+      "./sandbox_demo/output_submission/review_undo_test.txt"
+    ],
+    "undoInProgress": false,
+    "undoResults": {
+      "reverted": [
+        "Removed created file output_submission\\review_undo_test.txt"
+      ],
+      "skipped": []
+    },
+    "reviewDecision": "reverted",
+    "undoneAt": "2026-12-29T17:03:56.631Z"
+  },
+  {
+    "id": "agent-review-keep-test",
+    "workflowId": "weekly-progress-report",
+    "workflowName": "Weekly Progress Report Generator",
+    "instruction": "Summarize this week progress.",
+    "status": "completed",
     "completedAt": "2026-12-29T10:42:14.685Z",
     "timeline": [
       {

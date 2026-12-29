@@ -1,15 +1,15 @@
 {
   "runId": "agent-trash-test",
-  "updatedAt": "2026-12-29T10:42:33.488Z",
+  "updatedAt": "2026-12-29T17:24:34.959Z",
   "entries": [
     {
       "action": "AGENT_MOVE",
-      "beforePath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\agent_test\\input\\assignment.txt",
-      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\user_workspace\\.flowpack-trash\\agent-trash-test\\1798540953319-ef8cda6f-07e1-4f38-9b53-d6b85383838d-assignment.txt",
+      "beforePath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\agent_test\\input\\assignment.txt",
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\user_workspace\\.flowpack-trash\\agent-trash-test\\1798565074887-13235482-1de2-440e-bb26-d0dfb25ddb64-assignment.txt",
       "existedBefore": false,
       "sourceContentBase64": "UGh5c2ljczogbW90aW9uIGFuZCBlbmVyZ3k=",
       "actionId": null,
-      "recordedAt": "2026-12-29T10:42:33.486Z"
+      "recordedAt": "2026-12-29T17:24:34.956Z"
     }
   ]
 }

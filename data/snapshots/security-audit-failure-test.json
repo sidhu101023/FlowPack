@@ -1,14 +1,46 @@
 {
   "runId": "security-audit-failure-test",
-  "updatedAt": "2026-12-29T10:42:22.335Z",
+  "updatedAt": "2026-12-29T17:39:34.955Z",
   "entries": [
     {
       "action": "MKDIR",
       "beforePath": null,
-      "afterPath": "C:\\Users\\Siddharth\\.gemini\\antigravity\\scratch\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
       "existedBefore": false,
       "actionId": null,
-      "recordedAt": "2026-12-29T10:42:22.331Z"
+      "recordedAt": "2026-12-29T17:24:28.473Z"
+    },
+    {
+      "action": "MKDIR",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "existedBefore": false,
+      "actionId": null,
+      "recordedAt": "2026-12-29T17:33:30.492Z"
+    },
+    {
+      "action": "MKDIR",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "existedBefore": false,
+      "actionId": null,
+      "recordedAt": "2026-12-29T17:36:53.241Z"
+    },
+    {
+      "action": "MKDIR",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "existedBefore": false,
+      "actionId": null,
+      "recordedAt": "2026-12-29T17:37:31.215Z"
+    },
+    {
+      "action": "MKDIR",
+      "beforePath": null,
+      "afterPath": "C:\\Users\\Prerana\\OneDrive\\Documents\\temp\\flowpack\\flowpack\\sandbox_demo\\security_verify\\output\\audit-completion-failure",
+      "existedBefore": false,
+      "actionId": null,
+      "recordedAt": "2026-12-29T17:39:34.949Z"
     }
   ]
 }

@@ -1,8 +1,8 @@
 [
   {
     "workflowId": "code-repo-setup",
-    "installedAt": "2026-12-28T22:42:15.895Z",
-    "lastRunAt": "2026-12-29T06:42:15.895Z",
+    "installedAt": "2026-12-29T05:24:24.228Z",
+    "lastRunAt": "2026-12-29T13:24:24.228Z",
     "status": "installed",
     "approvedGrants": {
       "READ": [
@@ -18,7 +18,7 @@
   },
   {
     "workflowId": "college-submission-organizer",
-    "installedAt": "2026-12-28T10:42:15.895Z",
+    "installedAt": "2026-12-28T17:24:24.228Z",
     "lastRunAt": null,
     "status": "installed",
     "approvedGrants": {
@@ -35,7 +35,7 @@
   },
   {
     "workflowId": "weekly-progress-report",
-    "installedAt": "2026-12-27T22:42:15.895Z",
+    "installedAt": "2026-12-28T05:24:24.228Z",
     "lastRunAt": null,
     "status": "installed",
     "approvedGrants": {

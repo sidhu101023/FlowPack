@@ -2,8 +2,8 @@ require('dotenv').config();
 const manager = require('../../src/models/modelManager');
 
 const cases = [
-  { id: 'cloud-gemma-26b', label: 'Gemma 4 26B A4B' },
-  { id: 'cloud-nemotron-ultra', label: 'Nemotron 3 Ultra' }
+  { id: 'cloud-gemma-26b', label: 'Gemma 4 31B' },
+  { id: 'cloud-nemotron-lightning', label: 'Nemotron 3.5 Lightning' }
 ];
 const firstPrompt = 'How many r\'s are in the word strawberry? Explain your answer.';
 const followupPrompt = 'Are you sure? Think carefully.';
@@ -32,7 +32,7 @@ async function main() {
   const noContinuation = args.includes('--no-continuation');
   for (const testCase of selectedCases) {
     const model = require('../../src/models/modelRegistry').getRawModel(testCase.id);
-    const assignedKeySelected = model?.apiKeyEnv === 'OPENROUTER_API_KEY_GEMMA' && Boolean(model.apiKey);
+    const assignedKeySelected = Boolean(model?.apiKey);
     console.log(`${testCase.label} assigned key selected: ${assignedKeySelected ? 'yes' : 'no'}`);
     console.log(`\n=== ${testCase.label}: initial direct completion ===`);
     const first = await manager.generate(testCase.id, firstPrompt, requestOptions);
