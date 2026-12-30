@@ -50,7 +50,7 @@ function addRunLog(run, level, messageEn, messageMr, startMs) {
     messageMr
   };
   run.logs.push(entry);
-  appendAuditLedger({ runId: run.id, workflowId: run.workflowId, ...entry });
+  appendAuditLedger({ runId: run.id, executionId: run.id, installationId: run.installationId || null, workflowId: run.workflowId, workflowVersion: run.workflowVersion, action: entry.level, ...entry });
 }
 
 function saveRunRecord(run) {
@@ -110,6 +110,7 @@ async function startWorkflowRun({ workflowId, dryRun = false, simulateStrictAbor
   const run = {
     id: runId,
     workflowId: workflow.id,
+    installationId: installRecord.installationId || null,
     workflowName: workflow.name,
     workflowVersion: workflow.version,
     workflowAuthor: workflow.author,

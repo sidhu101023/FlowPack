@@ -84,9 +84,9 @@
       <div class="import-bar card">
         <button class="btn btn-primary" id="btn-create-workflow" type="button">Create Workflow</button>
         <label for="import-file-picker" class="import-label">Import a workflow package</label>
-        <input type="file" id="import-file-picker" accept=".json,application/json" />
+        <input type="file" id="import-file-picker" accept=".flowpack,.json,application/json,application/zip" />
         <button class="btn btn-primary" id="btn-import-workflow" type="button" disabled>Import Workflow</button>
-        <span class="muted-text">Validated JSON workflow package (.json)</span>
+        <span class="muted-text">Portable .flowpack or legacy .json package</span>
       </div>
       <div id="import-error-banner" class="safety-card safety-red hidden" style="margin-top:10px;padding:10px 14px;"></div>
 

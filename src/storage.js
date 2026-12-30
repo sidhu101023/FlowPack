@@ -2,7 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
+// A Local Agent owns one independent durable state directory. Deployments may
+// point separate agents at separate directories without changing the project.
+const DATA_DIR = path.resolve(process.env.FLOWPACK_DATA_DIR || path.join(__dirname, '..', 'data'));
 const SNAPSHOTS_DIR = path.join(DATA_DIR, 'snapshots');
 const FILES = {
   workflows: path.join(DATA_DIR, 'workflows.json'),

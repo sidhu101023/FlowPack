@@ -4,6 +4,7 @@ const state = {
   workflows: [],
   planner: null,
   selectedWorkflowId: null,
+  importPreview: null,
   monitorWorkflowId: null,
   drawerMode: null, // 'browse' | 'use'
   runs: [],
@@ -661,7 +662,8 @@ function renderGallery() {
   } else {
     grid.innerHTML = items.map((wf) => {
       const actionButtons = state.gallerySubtab === 'installed'
-        ? `<button class="btn btn-outline" data-action="open-browse" data-id="${escHtml(wf.id)}">Browse</button>
+        ? `<button class="btn btn-outline" data-action="export-workflow" data-id="${escHtml(wf.id)}">Export .flowpack</button>
+           <button class="btn btn-outline" data-action="open-browse" data-id="${escHtml(wf.id)}">Browse</button>
            <button class="btn btn-outline" data-action="review-permissions" data-id="${escHtml(wf.id)}">Review permissions</button>
            <button class="btn btn-primary" data-action="use-workflow" data-id="${escHtml(wf.id)}">▶ Use</button>`
     : `<button class="btn btn-outline" data-action="open-browse" data-id="${escHtml(wf.id)}">Browse</button>
@@ -670,6 +672,7 @@ function renderGallery() {
       return `
         <article class="card wf-card workflow-simple-card">
           <h3 class="wf-title">${escHtml(wf.name)}</h3>
+          ${state.gallerySubtab === 'installed' ? `<p class="muted-text">v${escHtml(wf.installedMeta?.installedVersion || wf.version || '1.0')} | ${escHtml(wf.installedMeta?.status || 'installed')}</p>` : ''}
           ${state.gallerySubtab === 'installed' ? `<div class="workflow-prompts"><strong>Prompts</strong><ul>${(wf.whatItDoes || []).slice(0, 4).map((prompt) => `<li>${escHtml(prompt)}</li>`).join('')}</ul></div>` : ''}
           <div class="wf-actions">${actionButtons}</div>
         </article>
@@ -680,6 +683,18 @@ function renderGallery() {
   const selectedWf = state.workflows.find((w) => w.id === state.selectedWorkflowId);
   const modal = document.getElementById('workflow-modal');
   const modalContent = document.getElementById('workflow-modal-content');
+  if (state.importPreview) {
+    const preview = state.importPreview;
+    const permissions = preview.workflow.permissions || {};
+    const paths = [...(permissions.READ || permissions.readPaths || []).map((value) => `Read: ${value}`), ...(permissions.WRITE || permissions.writePaths || []).map((value) => `Write: ${value}`), ...(permissions.ALLOWED_DELETE_PREFIXES || permissions.deletePaths || []).map((value) => `Delete: ${value}`)];
+    const requested = permissions.actionPermissions || {};
+    const defaults = buildInstallPermissionDefaults(permissions);
+    const actions = [['read','Read files'],['write','Write files'],['create','Create folders'],['execute_workflow','Run workflow'],['copy','Copy files'],['generate_document','Generate reports and spreadsheets'],['move','Move files'],['rename','Rename files'],['delete','Delete files']];
+    const requirements = preview.manifest?.environmentRequirements || [];
+    modalContent.innerHTML = `<div class="modal-header"><h3 id="workflow-modal-title">Review package: ${escHtml(preview.workflow.name)}</h3><button class="icon-btn" id="btn-close-workflow-modal" aria-label="Close">×</button></div><div class="modal-body"><p>Version ${escHtml(preview.workflow.version)} | ${preview.legacy ? 'Legacy JSON package' : 'Verified .flowpack manifest and checksum'} | ${preview.existing ? `Local conflict: v${escHtml(preview.existing.version || '?')}` : 'Not installed on this Local Agent'}</p><p>${escHtml(preview.workflow.description || '')}</p><h4>Environment requirements</h4><ul class="perm-list">${requirements.map((item) => `<li>${escHtml(item)}</li>`).join('') || '<li>None declared.</li>'}</ul><h4>Requested paths</h4><ul class="perm-list">${paths.map((line) => `<li>${escHtml(line)}</li>`).join('') || '<li>No paths declared.</li>'}</ul><h4>Approve actions</h4><div class="permission-action-list">${actions.map(([key,label]) => `<label class="permission-action"><input type="checkbox" data-package-action="${key}" ${defaults[key] ? 'checked' : ''}><span>${label}${requested[key] ? ' (requested)' : ''}</span></label>`).join('')}</div>${preview.existing ? '<label class="permission-action"><input type="checkbox" id="package-replace-existing"><span>Replace the existing local workflow and its approved grants</span></label>' : ''}<label class="permission-action"><input type="checkbox" id="package-install-approval"><span>I reviewed and approve installing this workflow and the selected permissions</span></label><button class="btn btn-primary btn-block" id="btn-confirm-package-install" disabled>Install on this Local Agent</button></div>`;
+    modal.classList.remove('hidden');
+    return;
+  }
   if (!selectedWf || !state.drawerMode) {
     modal.classList.add('hidden');
     modalContent.innerHTML = '';
@@ -688,6 +703,7 @@ function renderGallery() {
   const perms = selectedWf.permissions || {};
   if (state.drawerMode === 'browse') {
     modalContent.innerHTML = `<div class="modal-header"><h3 id="workflow-modal-title">${escHtml(selectedWf.name)}</h3><button class="icon-btn" id="btn-close-workflow-modal" aria-label="Close">×</button></div><div class="modal-body"><p>${escHtml(selectedWf.description || '')}</p><ul class="drawer-bullets">${(selectedWf.whatItDoes || []).slice(0, 4).map((line) => `<li>${escHtml(line)}</li>`).join('')}</ul></div>`;
+    if (selectedWf.isInstalled) modalContent.querySelector('.modal-body').insertAdjacentHTML('beforeend', `<button class="btn btn-outline" id="btn-modal-export-workflow" data-id="${escHtml(selectedWf.id)}">Export .flowpack</button>`);
   } else if (state.drawerMode === 'permissions') {
     const grants = selectedWf.installedMeta?.approvedGrants || {};
     const actionPermissions = grants.actionPermissions || { read: true, write: true, create: true, move: false, copy: false, delete: false, rename: false, execute_workflow: true, generate_document: false };
@@ -1108,9 +1124,33 @@ async function importWorkflowFromInput(jsonObjOrPath, fileName = '') {
 
 async function importWorkflowFile(file) {
   setImportError(null);
-  if (!file.name.toLowerCase().endsWith('.json')) { setImportError('Only validated JSON workflow packages are supported. AWF has no defined package format in this version.'); return; }
-  try { await importWorkflowFromInput(JSON.parse(await file.text()), file.name); }
-  catch (error) { setImportError(`Invalid workflow JSON: ${error.message}`); }
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    state.importPreview = await api('/api/workflows/import/preview', { method: 'POST', body: JSON.stringify({ fileName: file.name, packageBase64: btoa(binary) }) });
+    renderGallery();
+  } catch (error) { setImportError(error.message); }
+}
+
+async function confirmPackageInstall() {
+  const preview = state.importPreview;
+  if (!preview) return;
+  const permissions = preview.workflow.permissions || {};
+  const actionPermissions = Object.fromEntries([...document.querySelectorAll('[data-package-action]')].map((input) => [input.dataset.packageAction, input.checked]));
+  const approvedGrants = { READ: permissions.READ || permissions.readPaths || [], WRITE: permissions.WRITE || permissions.writePaths || [], ALLOWED_DELETE_PREFIXES: permissions.ALLOWED_DELETE_PREFIXES || permissions.deletePaths || [], requireApprovalForOverwrite: true, requireApprovalForDelete: true, actionPermissions };
+  try {
+    await api('/api/workflows/import/confirm', { method: 'POST', body: JSON.stringify({ previewId: preview.previewId, approvedGrants, replaceExisting: Boolean(document.getElementById('package-replace-existing')?.checked) }) });
+    state.importPreview = null; await loadWorkflows(); state.gallerySubtab = 'installed'; renderGallery(); showToast('Workflow package validated, approved, and installed locally.');
+  } catch (error) { setImportError(error.message); showToast(error.message); }
+}
+
+async function exportWorkflow(workflowId) {
+  try {
+    const response = await fetch(`/api/workflows/${encodeURIComponent(workflowId)}/export`);
+    if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error?.message || 'Workflow export failed.'); }
+    const blob = await response.blob(); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${workflowId}.flowpack`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); showToast('Portable workflow package downloaded.');
+  } catch (error) { showToast(error.message); }
 }
 
 async function installWorkflow(workflowId) {
@@ -1338,12 +1378,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // Gallery delegation
   document.getElementById('workflow-modal').addEventListener('click', (event) => {
     const button = event.target.closest('button');
-    if (button?.id === 'btn-close-workflow-modal' || event.target.id === 'workflow-modal') { state.drawerMode = null; renderGallery(); return; }
+    if (button?.id === 'btn-close-workflow-modal' || event.target.id === 'workflow-modal') { state.drawerMode = null; state.importPreview = null; renderGallery(); return; }
     if (button?.id === 'btn-modal-install') installWorkflow(button.dataset.id);
     if (button?.id === 'btn-modal-save-permissions') reviewWorkflowPermissions(button.dataset.id);
+    if (button?.id === 'btn-modal-export-workflow') exportWorkflow(button.dataset.id);
+    if (button?.id === 'btn-confirm-package-install') confirmPackageInstall();
+    if (event.target?.id === 'package-install-approval') document.getElementById('btn-confirm-package-install').disabled = !event.target.checked;
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !document.getElementById('workflow-modal').classList.contains('hidden')) { state.drawerMode = null; renderGallery(); }
+    if (event.key === 'Escape' && !document.getElementById('workflow-modal').classList.contains('hidden')) { state.drawerMode = null; state.importPreview = null; renderGallery(); }
   });
   document.getElementById('view-gallery').addEventListener('click', (e) => {
     const btn = e.target.closest('button');
@@ -1351,7 +1394,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const action = btn.dataset.action;
     const id = btn.dataset.id;
 
-    if (action === 'open-browse') {
+    if (action === 'export-workflow') {
+      exportWorkflow(id);
+    } else if (action === 'open-browse') {
       state.selectedWorkflowId = id;
       state.drawerMode = 'browse';
       renderGallery();

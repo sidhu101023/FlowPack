@@ -3,6 +3,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createPackage, parsePackage } = require('./src/workflowPackage');
 
 const { seedAll, seedSandboxFilesystem, WORKFLOWS_DIR } = require('./src/seed');
 const {
@@ -51,8 +52,9 @@ seedAll({ force: false });
 
 const app = express();
 const PORT = Number(process.env.PORT || 3456);
+const pendingWorkflowImports = new Map();
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '4mb' }));
 const apiRateWindows = new Map();
 app.use('/api', (req, res, next) => {
   const now = Date.now();
@@ -203,6 +205,90 @@ app.get('/api/workflows', (_req, res) => {
   });
 });
 
+// Export only the workflow definition. Run records, audit data and local secrets
+// are held separately and never enter the portable package.
+app.get('/api/workflows/:id/export', async (req, res) => {
+  try {
+    const workflow = getWorkflows().find((item) => item.id === req.params.id);
+    if (!workflow || !getInstalled().some((item) => item.workflowId === req.params.id)) return sendApiError(res, 404, 'WORKFLOW_NOT_INSTALLED', 'Only a workflow installed on this Local Agent can be exported.');
+    const result = await createPackage(workflow);
+    appendAuditLedger({ event: 'WORKFLOW_EXPORTED', workflowId: workflow.id, workflowVersion: String(workflow.version || '1.0'), packageVersion: result.manifest.packageVersion });
+    res.set('Content-Type', 'application/vnd.flowpack.workflow+zip');
+    res.set('Content-Disposition', `attachment; filename="${workflow.id}.flowpack"`);
+    return res.send(result.bytes);
+  } catch { return sendApiError(res, 500, 'WORKFLOW_EXPORT_FAILED', 'Workflow package could not be created.'); }
+});
+
+app.post('/api/workflows/import/preview', async (req, res) => {
+  try {
+    if (typeof req.body?.fileName !== 'string' || typeof req.body?.packageBase64 !== 'string' || req.body.packageBase64.length > 3 * 1024 * 1024) return sendApiError(res, 400, 'INVALID_PACKAGE', 'A bounded package file is required.');
+    const bytes = Buffer.from(req.body.packageBase64, 'base64');
+    const parsed = await parsePackage(bytes, req.body.fileName);
+    const validation = validateWorkflowPackage(parsed.workflow);
+    if (!validation.valid) {
+      appendAuditLedger({ event: 'WORKFLOW_PACKAGE_REJECTED', action: 'blocked_unsafe_definition', workflowId: parsed.workflow?.id || null, reason: validation.error });
+      return sendApiError(res, 400, 'INVALID_WORKFLOW', validation.error);
+    }
+    const workflows = getWorkflows();
+    const existing = workflows.find((workflow) => workflow.id === parsed.workflow.id) || null;
+    const previewId = crypto.randomUUID();
+    pendingWorkflowImports.set(previewId, { workflow: parsed.workflow, manifest: parsed.manifest, createdAt: Date.now() });
+    for (const [id, item] of pendingWorkflowImports) if (Date.now() - item.createdAt > 10 * 60 * 1000) pendingWorkflowImports.delete(id);
+    return res.json({ ok: true, previewId, legacy: parsed.legacy, workflow: parsed.workflow, manifest: parsed.manifest, existing: existing ? { name: existing.name, version: existing.version } : null, requiredPermissions: parsed.workflow.permissions });
+  } catch (error) {
+    appendAuditLedger({ event: 'WORKFLOW_PACKAGE_REJECTED', action: 'blocked_invalid_package', reason: String(error.message || 'Package validation failed.').slice(0, 300) });
+    return sendApiError(res, 400, 'PACKAGE_VALIDATION_FAILED', error.message || 'Package validation failed.');
+  }
+});
+
+app.post('/api/workflows/import/confirm', (req, res) => {
+  try {
+    const pending = pendingWorkflowImports.get(req.body?.previewId);
+    if (!pending || Date.now() - pending.createdAt > 10 * 60 * 1000) return sendApiError(res, 400, 'PREVIEW_EXPIRED', 'Import preview expired. Select the package again.');
+    const validation = validateWorkflowPackage(pending.workflow);
+    if (!validation.valid) return sendApiError(res, 400, 'INVALID_WORKFLOW', validation.error);
+    const workflow = pending.workflow;
+    const workflows = getWorkflows();
+    const conflictIndex = workflows.findIndex((item) => item.id === workflow.id);
+    const installed = getInstalled();
+    const installedIndex = installed.findIndex((item) => item.workflowId === workflow.id);
+    if (conflictIndex >= 0 && req.body?.replaceExisting !== true) return res.status(409).json({ ok: false, code: 'WORKFLOW_CONFLICT', error: 'A workflow with this ID already exists. Explicit replacement approval is required.', existingVersion: workflows[conflictIndex].version, incomingVersion: workflow.version });
+    if (installedIndex >= 0 && req.body?.replaceExisting !== true) return res.status(409).json({ ok: false, code: 'INSTALLED_CONFLICT', error: 'This workflow is already installed. Explicit replacement approval is required.' });
+    const custom = req.body?.approvedGrants || {};
+    const perms = workflow.permissions || {};
+    const readPaths = custom.READ || validation.readPaths;
+    const writePaths = custom.WRITE || validation.writePaths;
+    const deletePrefixes = custom.ALLOWED_DELETE_PREFIXES || validation.deletePrefixes;
+    if (![readPaths, writePaths, deletePrefixes].every((list) => Array.isArray(list) && list.length <= 100 && list.every((value) => typeof value === 'string' && value.length <= 250))) return sendApiError(res, 400, 'INVALID_APPROVED_GRANTS', 'Approved path grants must be bounded arrays of strings.');
+    for (const value of [...readPaths, ...writePaths, ...deletePrefixes]) {
+      const resolved = resolveDeclaredPath(value);
+      const real = resolved && resolveRealPath(resolved);
+      if (!real || (!isPathWithin(real, resolveRealPath(SANDBOX_ROOT)) && !isPathWithin(real, resolveRealPath(WORKSPACE_ROOT))) || isProtectedResource(real, 'WRITE').protected) {
+        appendAuditLedger({ event: 'WORKFLOW_INSTALL_BLOCKED', action: 'blocked_unsafe_permission_path', workflowId: workflow.id, permissionPath: String(value).slice(0, 200) });
+        return sendApiError(res, 403, 'PERMISSION_PATH_BLOCKED', `Permission path is outside the allowed workspace: ${String(value).slice(0, 200)}`);
+      }
+    }
+    const proposed = custom.actionPermissions || validation.actionPermissions || defaultActionPermissions({ READ: readPaths, WRITE: writePaths });
+    const checked = validateActionPermissions(proposed);
+    if (!checked.allowed) {
+      appendAuditLedger({ event: 'WORKFLOW_INSTALL_BLOCKED', action: 'blocked_unsafe_permission', workflowId: workflow.id, reason: checked.reason });
+      return sendApiError(res, 400, 'INVALID_ACTION_PERMISSIONS', checked.reason);
+    }
+    if (checked.value.delete && !deletePrefixes.length) return sendApiError(res, 400, 'INVALID_DELETE_PERMISSION', 'Delete permission requires a declared delete path.');
+    const normalized = { ...workflow, importedAt: new Date().toISOString() };
+    if (conflictIndex >= 0) workflows.splice(conflictIndex, 1);
+    workflows.unshift(normalized);
+    const install = { workflowId: normalized.id, installationId: crypto.randomUUID(), installedAt: new Date().toISOString(), lastRunAt: null, status: 'installed', packageVersion: pending.manifest?.packageVersion || 'legacy-json', installedVersion: String(normalized.version || '1.0'), approvedGrants: { READ: readPaths, WRITE: writePaths, ALLOWED_DELETE_PREFIXES: deletePrefixes, requireApprovalForOverwrite: custom.requireApprovalForOverwrite !== false, requireApprovalForDelete: custom.requireApprovalForDelete !== false, actionPermissions: checked.value } };
+    if (installedIndex >= 0) installed.splice(installedIndex, 1);
+    installed.unshift(install);
+    // Both files belong to this Local Agent's data directory.
+    saveWorkflows(workflows); saveInstalled(installed);
+    appendAuditLedger({ event: 'WORKFLOW_PACKAGE_INSTALLED', workflowId: normalized.id, workflowVersion: install.installedVersion, installationId: install.installationId, actionPermissions: checked.value, permissionDecision: 'approved' });
+    pendingWorkflowImports.delete(req.body.previewId);
+    return res.status(201).json({ ok: true, workflow: normalized, installed: install });
+  } catch (error) { return sendApiError(res, 400, 'WORKFLOW_INSTALL_FAILED', error.message || 'Workflow could not be installed.'); }
+});
+
 // POST /api/workflows/import
 app.post('/api/workflows/import', (req, res) => {
   try {
@@ -338,9 +424,11 @@ app.post('/api/workflows/:id/install', (req, res) => {
 
   const record = {
     workflowId: workflow.id,
+    installationId: crypto.randomUUID(),
     installedAt: new Date().toISOString(),
     lastRunAt: null,
     status: 'installed',
+    installedVersion: String(workflow.version || '1.0'),
     approvedGrants
   };
 
