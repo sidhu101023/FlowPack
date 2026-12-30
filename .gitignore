@@ -22,3 +22,11 @@ Thumbs.db
 .vscode/
 
 # Generated workflow data and local testing outputs
+data/
+data_*/
+test-data/
+local-data/
+user_workspace/
+*.db
+*.sqlite
+*.sqlite3
