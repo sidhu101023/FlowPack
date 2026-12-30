@@ -30,6 +30,8 @@ async function httpReq(baseUrl, method, urlPath, body = null) {
 
 function startMockN8nServer() {
   const receivedHeaders = [];
+  const executionRecords = [];
+  let executionApiFails = false;
   const server = http.createServer((req, res) => {
     const parsed = new URL(req.url, 'http://127.0.0.1');
     receivedHeaders.push({ path: parsed.pathname, headers: req.headers });
@@ -62,6 +64,21 @@ function startMockN8nServer() {
       }));
     }
 
+    if (parsed.pathname === '/api/v1/executions') {
+      if (req.headers['x-n8n-api-key'] !== FAKE_SECRET) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ message: 'Unauthorized' }));
+      }
+      if (executionApiFails) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ message: 'Execution history unavailable.' }));
+      }
+      const workflowId = parsed.searchParams.get('workflowId');
+      const data = executionRecords.filter((record) => !workflowId || record.workflowId === workflowId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ data }));
+    }
+
     if (parsed.pathname === '/webhook/college-sync') {
       let body = '';
       req.on('data', (c) => { body += c; });
@@ -74,7 +91,27 @@ function startMockN8nServer() {
 
     if (parsed.pathname === '/webhook/complete-sync') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ status: 'completed', finished: true, executionId: 'exec-202', token: FAKE_SECRET }));
+      return res.end(JSON.stringify({ success: true, message: 'FlowPack successfully connected to n8n!', source: 'n8n', token: FAKE_SECRET }));
+    }
+
+    if (parsed.pathname === '/webhook/explicit-marker') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ status: 'completed', finished: true }));
+    }
+
+    if (parsed.pathname === '/webhook/malformed-json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end('{"success": true,');
+    }
+
+    if (parsed.pathname === '/webhook/fail-execution') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, detail: 'Webhook response received.' }));
+    }
+
+    if (parsed.pathname === '/webhook/fail-400') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Invalid request.' }));
     }
 
     if (parsed.pathname === '/webhook/plain-200') {
@@ -101,7 +138,12 @@ function startMockN8nServer() {
     return res.end(JSON.stringify({ message: 'Not found' }));
   });
 
-  return { server, receivedHeaders };
+  return {
+    server,
+    receivedHeaders,
+    executionRecords,
+    setExecutionApiFails(value) { executionApiFails = Boolean(value); },
+  };
 }
 
 async function run() {
@@ -264,19 +306,63 @@ async function run() {
       const webhookHeaderEntry = mock.receivedHeaders.find((h) => h.path === '/webhook/college-sync');
       assert.ok(webhookHeaderEntry && !webhookHeaderEntry.headers['x-n8n-api-key'], 'API key must NOT be sent to webhook endpoints');
 
-      // 200 explicit completion -> executionStatus: 'completed', executionCompleted: true, secret redacted
+      // A normal webhook response is marked complete only when the n8n execution API confirms success.
+      mock.executionRecords.push({
+        id: 'exec-202', workflowId: 'wf-2', mode: 'webhook', status: 'success', finished: true,
+        startedAt: new Date(Date.now() - 100).toISOString(), stoppedAt: new Date().toISOString(),
+      });
       const trigDone = await httpReq(fpUrl, 'POST', '/api/integrations/n8n/workflows/wf-2/trigger', { confirmed: true });
       assert.strictEqual(trigDone.status, 200);
       assert.strictEqual(trigDone.json.executionStatus, 'completed');
       assert.strictEqual(trigDone.json.executionCompleted, true);
+      assert.strictEqual(trigDone.json.executionVerified, true);
+      assert.strictEqual(trigDone.json.requestStatus, 'response_received');
+      assert.strictEqual(trigDone.json.executionId, 'exec-202');
       assert.ok(!trigDone.text.includes(FAKE_SECRET), 'Secret in webhook response must be redacted');
 
-      // Plain 200 without completion marker -> response_received, executionCompleted: false
+      // Response JSON markers alone are not evidence of an n8n execution.
+      configureWorkflowWebhook('wf-2', { webhookPath: 'webhook/explicit-marker', method: 'POST' }, { env: process.env, audit: false });
+      mock.executionRecords.length = 0;
+      const trigMarkerOnly = await triggerWorkflowWebhook('wf-2', { confirmed: true }, { env: process.env, audit: false });
+      assert.strictEqual(trigMarkerOnly.executionStatus, 'unknown');
+      assert.strictEqual(trigMarkerOnly.executionCompleted, false);
+
+      // A plain successful JSON response without an execution record stays unverified.
       configureWorkflowWebhook('wf-2', { webhookPath: 'webhook/plain-200', method: 'POST' }, { env: process.env, audit: false });
       const trigPlain = await triggerWorkflowWebhook('wf-2', { confirmed: true }, { env: process.env, audit: false });
-      assert.strictEqual(trigPlain.executionStatus, 'response_received');
+      assert.strictEqual(trigPlain.executionStatus, 'unknown');
       assert.strictEqual(trigPlain.executionCompleted, false);
-      console.log('  PASS: 7. Webhook triggering, confirmation, accepted vs completed, and secret isolation verified');
+
+      mock.setExecutionApiFails(true);
+      const trigApiUnavailable = await triggerWorkflowWebhook('wf-2', { confirmed: true }, { env: process.env, audit: false });
+      mock.setExecutionApiFails(false);
+      assert.strictEqual(trigApiUnavailable.executionStatus, 'unknown');
+      assert.strictEqual(trigApiUnavailable.executionCompleted, false);
+      assert.strictEqual(trigApiUnavailable.executionVerified, false);
+
+      // Different or malformed response JSON does not block completion when n8n confirms success.
+      configureWorkflowWebhook('wf-2', { webhookPath: 'webhook/malformed-json', method: 'POST' }, { env: process.env, audit: false });
+      mock.executionRecords.push({
+        id: 'exec-malformed', workflowId: 'wf-2', mode: 'webhook', status: 'success', finished: true,
+        startedAt: new Date(Date.now() - 100).toISOString(), stoppedAt: new Date().toISOString(),
+      });
+      const trigMalformed = await triggerWorkflowWebhook('wf-2', { confirmed: true }, { env: process.env, audit: false });
+      assert.strictEqual(trigMalformed.executionStatus, 'completed');
+      assert.strictEqual(trigMalformed.executionCompleted, true);
+
+      // A verified n8n execution failure wins over an HTTP 200 webhook response.
+      configureWorkflowWebhook('wf-2', { webhookPath: 'webhook/fail-execution', method: 'POST' }, { env: process.env, audit: false });
+      mock.executionRecords.length = 0;
+      mock.executionRecords.push({
+        id: 'exec-failed', workflowId: 'wf-2', mode: 'webhook', status: 'error', finished: true,
+        startedAt: new Date(Date.now() - 100).toISOString(), stoppedAt: new Date().toISOString(),
+      });
+      const trigFailed = await httpReq(fpUrl, 'POST', '/api/integrations/n8n/workflows/wf-2/trigger', { confirmed: true });
+      assert.strictEqual(trigFailed.status, 502);
+      assert.strictEqual(trigFailed.json.executionStatus, 'failed');
+      assert.strictEqual(trigFailed.json.executionCompleted, false);
+      assert.strictEqual(trigFailed.json.executionId, 'exec-failed');
+      console.log('  PASS: 7. Webhook response and verified execution outcome remain distinct; API key stays isolated');
     }
 
     // 8. Timeout & failure handling
@@ -285,14 +371,25 @@ async function run() {
       const trigTimeout = await httpReq(fpUrl, 'POST', '/api/integrations/n8n/workflows/wf-3/trigger', { confirmed: true });
       assert.strictEqual(trigTimeout.status, 504);
       assert.strictEqual(trigTimeout.json.code, 'N8N_TIMEOUT');
-      assert.strictEqual(trigTimeout.json.executionStatus, 'failed');
+      assert.strictEqual(trigTimeout.json.requestStatus, 'timed_out');
+      assert.strictEqual(trigTimeout.json.executionStatus, 'unknown');
+      assert.strictEqual(trigTimeout.json.executionCompleted, false);
 
       configureWorkflowWebhook('wf-3', { webhookPath: 'webhook/fail-500', method: 'POST' }, { env: process.env, audit: false });
       const trig500 = await httpReq(fpUrl, 'POST', '/api/integrations/n8n/workflows/wf-3/trigger', { confirmed: true });
       assert.strictEqual(trig500.status, 500);
-      assert.strictEqual(trig500.json.executionStatus, 'failed');
+      assert.strictEqual(trig500.json.requestStatus, 'http_error');
+      assert.strictEqual(trig500.json.executionStatus, 'unknown');
+      assert.strictEqual(trig500.json.executionCompleted, false);
       assert.ok(!trig500.text.includes(FAKE_SECRET), 'Secret in 500 body must be redacted');
-      console.log('  PASS: 8. Timeout and HTTP 500 webhook failures verified');
+
+      configureWorkflowWebhook('wf-3', { webhookPath: 'webhook/fail-400', method: 'POST' }, { env: process.env, audit: false });
+      const trig400 = await httpReq(fpUrl, 'POST', '/api/integrations/n8n/workflows/wf-3/trigger', { confirmed: true });
+      assert.strictEqual(trig400.status, 400);
+      assert.strictEqual(trig400.json.requestStatus, 'http_error');
+      assert.strictEqual(trig400.json.executionStatus, 'unknown');
+      assert.strictEqual(trig400.json.executionCompleted, false);
+      console.log('  PASS: 8. Timeout, HTTP 400/500, and unknown execution states verified');
     }
 
     // 9. Frontend renderN8n() smoke check via vm
@@ -336,6 +433,15 @@ async function run() {
     if (fs.existsSync(FILES.auditLedger)) {
       const ledgerText = fs.readFileSync(FILES.auditLedger, 'utf8');
       assert.ok(!ledgerText.includes(FAKE_SECRET), 'Audit ledger must not contain N8N_API_KEY');
+      const n8nEvents = ledgerText.trim().split(/\r?\n/).map((line) => {
+        try { return JSON.parse(line); } catch { return null; }
+      }).filter((event) => event?.workflowId === 'wf-2');
+      assert.ok(n8nEvents.some((event) => event.event === 'N8N_WEBHOOK_TRIGGERED'
+        && event.executionStatus === 'completed' && event.executionCompleted === true
+        && event.executionVerified === true && event.executionId === 'exec-202'));
+      assert.ok(n8nEvents.some((event) => event.event === 'N8N_WEBHOOK_FAILED'
+        && event.executionStatus === 'failed' && event.executionCompleted === false
+        && event.executionId === 'exec-failed'));
     }
     console.log('  PASS: 10. Audit ledger secret check passed');
     console.log('\nn8n Integration Milestone 1 verification passed (10/10 tests).');

@@ -11,3 +11,7 @@ Thumbs.db
 temp
 tmp
 .cache
+data/
+sandbox_demo/
+user_workspace/
+config/models.json

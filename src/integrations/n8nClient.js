@@ -405,41 +405,101 @@ function removeWorkflowWebhook(workflowId, options = {}) {
   return { ok: true, removed: existed, workflowId: idCheck.value };
 }
 
-function classifyWebhookExecutionOutcome(httpStatus, parsedBody) {
+function executionRecordOutcome(record) {
+  if (!record || typeof record !== 'object') return null;
+  const status = String(record.status || '').toLowerCase();
+  if (status === 'success' && record.finished === true) {
+    return { executionStatus: 'completed', executionCompleted: true };
+  }
+  if (['error', 'crashed', 'canceled', 'cancelled'].includes(status)) {
+    return { executionStatus: 'failed', executionCompleted: false };
+  }
+  if (['new', 'running', 'waiting'].includes(status) || record.finished === false) {
+    return { executionStatus: 'accepted', executionCompleted: false };
+  }
+  return { executionStatus: 'unknown', executionCompleted: false };
+}
+
+function selectWebhookExecution(records, { workflowId, responseExecutionId, triggerStartedAt, lookupAt }) {
+  if (!Array.isArray(records)) return null;
+  const expectedId = responseExecutionId ? String(responseExecutionId) : '';
+  if (expectedId) {
+    const exact = records.find((record) => String(record?.id || '') === expectedId);
+    if (exact && (!exact.workflowId || String(exact.workflowId) === workflowId)) return exact;
+  }
+
+  const minStartedAt = triggerStartedAt - 2000;
+  const maxStartedAt = lookupAt + 2000;
+  const candidates = records.filter((record) => {
+    if (!record || (record.workflowId && String(record.workflowId) !== workflowId)) return false;
+    if (record.mode && String(record.mode).toLowerCase() !== 'webhook') return false;
+    const startedAt = Date.parse(record.startedAt || '');
+    return Number.isFinite(startedAt) && startedAt >= minStartedAt && startedAt <= maxStartedAt;
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+async function findWebhookExecution(workflowId, responseExecutionId, triggerStartedAt, cfg, fetchImpl = fetch) {
+  if (!cfg.apiKeyConfigured) return null;
+  const endpoint = `/api/v1/executions?workflowId=${encodeURIComponent(workflowId)}&limit=100`;
+  // n8n may persist the execution record just after returning the webhook response.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const lookupAt = Date.now();
+    const result = await n8nApiGet(endpoint, cfg, fetchImpl);
+    if (!result.ok) return null;
+    const record = selectWebhookExecution(result.data.data, {
+      workflowId,
+      responseExecutionId,
+      triggerStartedAt,
+      lookupAt,
+    });
+    if (record) return record;
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
+function classifyWebhookExecutionOutcome(httpStatus, executionRecord = null) {
+  const requestStatus = httpStatus === 202
+    ? 'accepted'
+    : (httpStatus >= 200 && httpStatus < 300 ? 'response_received' : 'http_error');
+  const verified = executionRecordOutcome(executionRecord);
+  if (verified) {
+    return {
+      ...verified,
+      requestStatus,
+      executionVerified: verified.executionStatus !== 'unknown',
+      summary: verified.executionStatus === 'completed'
+        ? 'n8n execution history confirms successful completion.'
+        : (verified.executionStatus === 'failed'
+          ? 'n8n execution history confirms that the workflow failed.'
+          : 'n8n execution is still running or its final status is not available.'),
+    };
+  }
   if (httpStatus === 202) {
     return {
+      requestStatus,
       executionStatus: 'accepted',
       executionCompleted: false,
-      summary: 'Webhook request accepted by n8n (HTTP 202); workflow execution completion is not verified.',
+      executionVerified: false,
+      summary: 'Webhook request accepted by n8n; execution completion is not verified.',
     };
   }
-  const msg = typeof parsedBody.json?.message === 'string' ? parsedBody.json.message : '';
-  if (/workflow was started|execution started|accepted/i.test(msg)) {
+  if (httpStatus >= 200 && httpStatus < 300) {
     return {
-      executionStatus: 'accepted',
+      requestStatus,
+      executionStatus: 'unknown',
       executionCompleted: false,
-      summary: 'Webhook request accepted by n8n; execution started asynchronously and completion is not yet confirmed.',
-    };
-  }
-  const explicitStatus = typeof parsedBody.json?.status === 'string' ? parsedBody.json.status.toLowerCase() : '';
-  if (parsedBody.json?.finished === true || explicitStatus === 'completed' || explicitStatus === 'success') {
-    return {
-      executionStatus: 'completed',
-      executionCompleted: true,
-      summary: 'n8n returned an explicit completion response.',
-    };
-  }
-  if (explicitStatus === 'error' || explicitStatus === 'failed') {
-    return {
-      executionStatus: 'failed',
-      executionCompleted: false,
-      summary: 'n8n reported a workflow execution failure.',
+      executionVerified: false,
+      summary: `Webhook responded with HTTP ${httpStatus}; n8n execution completion could not be verified.`,
     };
   }
   return {
-    executionStatus: 'response_received',
+    requestStatus,
+    executionStatus: 'unknown',
     executionCompleted: false,
-    summary: `Webhook responded with HTTP ${httpStatus}; response payload received without an explicit execution-completion marker.`,
+    executionVerified: false,
+    summary: `Webhook returned HTTP ${httpStatus}; workflow execution status is unverified.`,
   };
 }
 
@@ -518,19 +578,28 @@ async function triggerWorkflowWebhook(workflowId, { confirmed = false, payload =
     response = await fetchWithTimeout(targetUrl, fetchOpts, cfg.timeoutMs, fetchImpl);
   } catch (err) {
     const mapped = classifyFetchError(err, cfg);
+    const executionRecord = await findWebhookExecution(idCheck.value, null, startedAt, cfg, fetchImpl);
+    const outcome = classifyWebhookExecutionOutcome(0, executionRecord);
     if (options.audit !== false) {
       appendAuditLedger({
         event: 'N8N_WEBHOOK_FAILED',
         workflowId: idCheck.value,
         code: mapped.code,
+        requestStatus: 'timed_out',
+        executionStatus: outcome.executionStatus,
+        executionCompleted: outcome.executionCompleted,
+        executionId: executionRecord?.id ? String(executionRecord.id) : null,
         durationMs: Date.now() - startedAt,
       });
     }
     return {
       ok: false,
-      executionStatus: 'failed',
-      executionCompleted: false,
+      requestStatus: 'timed_out',
+      executionStatus: outcome.executionStatus,
+      executionCompleted: outcome.executionCompleted,
+      executionVerified: outcome.executionVerified,
       workflowId: idCheck.value,
+      executionId: executionRecord?.id ? String(executionRecord.id) : null,
       ...mapped,
       durationMs: Date.now() - startedAt,
     };
@@ -542,12 +611,26 @@ async function triggerWorkflowWebhook(workflowId, { confirmed = false, payload =
     ? sanitizeJsonResponse(parsedBody.json, cfg.apiKey)
     : parsedBody.text;
 
+  const responseExecutionId = typeof parsedBody.json?.executionId === 'string'
+    || typeof parsedBody.json?.executionId === 'number'
+    ? String(parsedBody.json.executionId)
+    : null;
+  const executionRecord = await findWebhookExecution(idCheck.value, responseExecutionId, startedAt, cfg, fetchImpl);
+  const outcome = classifyWebhookExecutionOutcome(response.status, executionRecord);
+  const executionId = executionRecord?.id
+    ? String(executionRecord.id)
+    : (responseExecutionId || (parsedBody.json?.id !== undefined ? String(parsedBody.json.id) : null));
+
   if (!response.ok) {
     if (options.audit !== false) {
       appendAuditLedger({
         event: 'N8N_WEBHOOK_FAILED',
         workflowId: idCheck.value,
         httpStatus: response.status,
+        requestStatus: outcome.requestStatus,
+        executionStatus: outcome.executionStatus,
+        executionCompleted: outcome.executionCompleted,
+        executionId,
         durationMs,
       });
     }
@@ -555,37 +638,42 @@ async function triggerWorkflowWebhook(workflowId, { confirmed = false, payload =
       ok: false,
       code: 'N8N_WEBHOOK_HTTP_ERROR',
       status: response.status >= 400 && response.status < 600 ? response.status : 502,
-      executionStatus: 'failed',
-      executionCompleted: false,
+      requestStatus: outcome.requestStatus,
+      executionStatus: outcome.executionStatus,
+      executionCompleted: outcome.executionCompleted,
+      executionVerified: outcome.executionVerified,
       workflowId: idCheck.value,
+      executionId,
       httpStatus: response.status,
       durationMs,
-      message: `Webhook returned HTTP ${response.status}.`,
+      message: outcome.summary,
       response: safeResponse,
     };
   }
-
-  const outcome = classifyWebhookExecutionOutcome(response.status, parsedBody);
-  const executionId = parsedBody.json?.executionId || parsedBody.json?.id || null;
 
   if (options.audit !== false) {
     appendAuditLedger({
       event: outcome.executionStatus === 'failed' ? 'N8N_WEBHOOK_FAILED' : 'N8N_WEBHOOK_TRIGGERED',
       workflowId: idCheck.value,
       httpStatus: response.status,
+      requestStatus: outcome.requestStatus,
       executionStatus: outcome.executionStatus,
+      executionCompleted: outcome.executionCompleted,
+      executionVerified: outcome.executionVerified,
       executionId: executionId ? String(executionId) : null,
       durationMs,
     });
   }
 
   return {
-    ok: outcome.executionStatus !== 'failed',
+    ok: response.ok && outcome.executionStatus !== 'failed',
     workflowId: idCheck.value,
     httpStatus: response.status,
     durationMs,
+    requestStatus: outcome.requestStatus,
     executionStatus: outcome.executionStatus,
     executionCompleted: outcome.executionCompleted,
+    executionVerified: outcome.executionVerified,
     executionId: executionId ? String(executionId) : null,
     message: outcome.summary,
     response: safeResponse,

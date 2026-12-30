@@ -559,6 +559,7 @@ function renderN8n() {
   const statusTag = (executionStatus) => {
     if (executionStatus === 'completed') return 'tag-green';
     if (executionStatus === 'accepted' || executionStatus === 'response_received') return 'tag-blue';
+    if (executionStatus === 'unknown') return 'tag-amber';
     return 'tag-red';
   };
   const formattedResponse = triggerRes?.response !== undefined
@@ -637,6 +638,7 @@ function renderN8n() {
               ? '<p class="muted-text">Webhook responses and execution outcomes appear here. Accepted requests are distinguished from completed executions.</p>'
               : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                   <span class="tag-pill ${statusTag(triggerRes.executionStatus)}">${escHtml(triggerRes.executionStatus || 'unknown')}</span>
+                  ${triggerRes.requestStatus ? `<span class="tag-pill">Request: ${escHtml(triggerRes.requestStatus)}</span>` : ''}
                   ${triggerRes.httpStatus ? `<span class="tag-pill">HTTP ${Number(triggerRes.httpStatus)}</span>` : ''}
                   ${triggerRes.executionId ? `<code>Execution: ${escHtml(triggerRes.executionId)}</code>` : ''}
                   ${triggerRes.durationMs !== undefined ? `<small class="muted-text">${Number(triggerRes.durationMs)} ms</small>` : ''}

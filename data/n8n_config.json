@@ -6,6 +6,13 @@
       "webhookPath": "webhook/new-lead",
       "method": "POST",
       "configuredAt": "2026-12-29T11:32:19.226Z"
+    },
+    "vChTihsIuxsWAqQz": {
+      "workflowId": "vChTihsIuxsWAqQz",
+      "workflowName": "FlowPack Integration Test",
+      "webhookPath": "webhook/flowpack-integration-test",
+      "method": "GET",
+      "configuredAt": "2026-12-30T10:08:41.701Z"
     }
   }
 }

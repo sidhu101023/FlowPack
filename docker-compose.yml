@@ -13,6 +13,7 @@
       WORKSPACE_ROOT: user_workspace
       OLLAMA_URL: http://flowpack-ollama:11434
       OLLAMA_MODEL: qwen3:8b
+      N8N_BASE_URL: http://n8n:5678
     env_file:
       - path: .env
         required: false
@@ -20,10 +21,26 @@
       - ./data:/app/data
       - ./sandbox_demo:/app/sandbox_demo
       - ./user_workspace:/app/user_workspace
+      - ./config/models.json:/app/config/models.json:ro
+    networks:
+      - flowpack-network
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.50.21
+    container_name: flowpack-n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - flowpack_n8n_data:/home/node/.n8n
     networks:
       - flowpack-network
 
 networks:
   flowpack-network:
-    external: true
     name: flowpack-network
+    driver: bridge
+
+volumes:
+  flowpack_n8n_data:
+    name: flowpack_n8n_data
