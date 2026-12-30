@@ -147,12 +147,8 @@ function setGlobalError(msg) {
 }
 
 async function api(url, options = {}) {
-  const token = typeof window !== 'undefined' && window.FlowPackGoogleDrive?.getSupabaseAccessToken
-    ? window.FlowPackGoogleDrive.getSupabaseAccessToken()
-    : '';
-  const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...authHeader, ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options
   });
   const contentType = res.headers.get('content-type') || '';
@@ -323,7 +319,7 @@ function renderGoogleDrive() {
   const mod = window.FlowPackGoogleDrive;
   if (!root || !mod) return;
   const ctrl = getGoogleDriveController();
-  root.innerHTML = mod.renderGoogleViewHtml(ctrl.state, mod.getSupabaseAccessToken());
+  root.innerHTML = mod.renderGoogleViewHtml(ctrl.state);
 }
 
 function getGoogleDriveController() {
@@ -1869,11 +1865,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (btn.id === 'btn-google-refresh-status') ctrl.loadStatus();
       else if (btn.id === 'btn-google-connect') ctrl.connect();
       else if (btn.id === 'btn-google-disconnect') ctrl.disconnect();
-      else if (btn.id === 'btn-google-save-token') {
-        const input = document.getElementById('google-supabase-token-input');
-        mod.setSupabaseAccessToken(input ? input.value : '');
-        ctrl.loadStatus();
-      }
       else if (btn.id === 'btn-google-clear-search') ctrl.searchFiles('');
       else if (btn.id === 'btn-google-prev-page') ctrl.prevPage();
       else if (btn.id === 'btn-google-next-page') ctrl.nextPage();

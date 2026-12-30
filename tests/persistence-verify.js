@@ -118,10 +118,20 @@ async function main() {
   assert.match(migration, /executions_workflow_owner_fk/i);
   assert.doesNotMatch(migration, /create policy audit_logs_(update|delete)/i);
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8'), /SUPABASE_SERVICE_ROLE_KEY/);
-  const authMiddleware = require('../src/persistence/authMiddleware').requireSupabaseUser;
+  const authModule = require('../src/persistence/authMiddleware');
+  const authMiddleware = authModule.requireSupabaseUser;
   let authStatus = 0;
   await authMiddleware({ get: () => '' }, { status(code) { authStatus = code; return this; }, json() {} }, () => assert.fail('Unauthenticated request must not continue.'));
   assert.strictEqual(authStatus, 401);
+  const verified = await authModule.resolveSupabaseToken('Bearer valid-session-token', {
+    verifier: { auth: { async getUser(token) { assert.strictEqual(token, 'valid-session-token'); return { data: { user: { id: userA } }, error: null }; } } },
+    createUserScopedClient(token) { assert.strictEqual(token, 'valid-session-token'); return { scoped: true }; }
+  });
+  assert.strictEqual(verified.userId, userA, 'Identity must come from Supabase Auth verification.');
+  assert.deepStrictEqual(verified.supabaseUserClient, { scoped: true });
+  await assert.rejects(() => authModule.resolveSupabaseToken('Bearer bad-token', {
+    verifier: { auth: { async getUser() { return { data: { user: null }, error: { message: 'invalid token' } }; } } }
+  }), (error) => error.statusCode === 401);
   console.log('Supabase persistence mocked verification passed: client config/health, ownership filters, repositories, status transitions, sensitive metadata rejection, local storage and migration RLS structure.');
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

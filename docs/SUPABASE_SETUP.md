@@ -1,6 +1,6 @@
 # Supabase setup
 
-This document prepares cloud persistence for authenticated FlowPack users. The current local JSON stores remain active and are not replaced. Supabase stores metadata, workflow definitions, execution state, safe summaries, events, snapshots, and audit records; it never receives the user's documents or performs local filesystem authorization.
+FlowPack remains local-first. Workflows, installations, executions, audit history, and files continue to use local storage. Supabase is used by the explicit cloud persistence foundation and by Google integration identity and encrypted Google credential storage; it is not required for ordinary local use.
 
 ## Create a project and configure credentials
 
@@ -14,7 +14,13 @@ This document prepares cloud persistence for authenticated FlowPack users. The c
    SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
    ```
 
-   The service-role key is privileged and must stay backend-only. `SUPABASE_ANON_KEY` is used to validate user JWTs and create per-request user-scoped clients. Persistence repositories use that user-scoped client so RLS remains in force. Current routes do not use the service-role client.
+   The service-role key is privileged and stays backend-only. It is used by the Google credential and OAuth-state repositories. Neither the service-role key nor the anon key is returned to browser code; the backend uses both for integration session creation, verification, and user-scoped clients.
+
+## Google integration identity
+
+Google Drive uses a Supabase anonymous Auth identity for each browser profile. FlowPack creates that identity only when the Google Drive integration is opened; normal local workflows do not sign in to Supabase or depend on a Supabase connection. The backend stores the Supabase session in an encrypted, `HttpOnly`, same-site cookie and refreshes it server-side. Supabase access and refresh tokens are not returned to browser JavaScript or stored in local storage. The backend binds Google OAuth state and encrypted credentials to the verified Supabase user ID. No FlowPack login or registration screen is provided.
+
+In the Supabase dashboard, enable **Allow anonymous sign-ins** under Auth settings. Anonymous sign-ins use the authenticated Postgres role, so review the RLS policies before enabling the feature. Supabase recommends CAPTCHA protection for public anonymous sign-in endpoints; configure CAPTCHA if this app will be exposed publicly. The session cookie is encrypted with `CONNECTOR_CREDENTIAL_ENCRYPTION_KEY`; that key must remain backend-only. Clearing browser cookies or switching browser profiles creates a different integration identity and will not recover the previous anonymous identity.
 
 ## Apply the schema
 
@@ -45,9 +51,9 @@ It reports configuration, endpoint connectivity, and whether the `profiles` tabl
 
 ## Authentication and ownership tests
 
-Supabase Auth UI is not part of this change. Persistence endpoints require `Authorization: Bearer <Supabase access token>`. The backend verifies that token with Supabase Auth and takes `user_id` from the verified user; request bodies cannot choose an owner. Without a valid token, cloud persistence requests return 401. The local JSON-backed workflow and execution routes continue to work without Supabase Auth.
+Google integration endpoints use the backend-managed session cookie. The backend decrypts the cookie, verifies its access token with Supabase Auth, refreshes it server-side when needed, and takes the integration owner ID from the verified user; request bodies cannot choose an owner. The browser never receives the Supabase access or refresh token. Local JSON-backed workflow and execution routes continue to work without Supabase Auth. The current app does not expose the optional `/api/persistence/*` cloud persistence foundation in its main local workflow flow.
 
-After configuring Supabase Auth and creating two test users, verify that each can create/read only their own workflows, executions, events, steps, workspaces, snapshots, and audit rows. Confirm user A receives no user B rows and cannot update or delete user B rows. Also confirm authenticated audit clients cannot update or delete audit records. Automated local tests use mocks and SQL policy inspection; they do not prove hosted RLS behavior.
+Use two separate browser profiles to create distinct anonymous integration identities. Connect different Google accounts and confirm each profile sees only its own connection. Automated local tests use mocked auth and do not prove hosted anonymous sign-in, OAuth, or RLS behavior.
 
 ## Local-first behavior and privacy
 

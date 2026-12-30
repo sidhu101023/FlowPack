@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { requireSupabaseUser } = require('../persistence/authMiddleware');
+const { requireIntegrationUser } = require('../integrations/integrationAuth');
 const {
   getGoogleConfig,
   getPublicGoogleStatus,
@@ -52,7 +52,7 @@ function buildFrontendRedirect(frontendUrl, params) {
 
 function createGoogleRouter(options = {}) {
   const router = express.Router();
-  const authMiddleware = options.authMiddleware || requireSupabaseUser;
+  const authMiddleware = options.authMiddleware || requireIntegrationUser;
   const tokenStore = options.tokenStore || defaultTokenStore;
   const oauth = options.oauth || defaultOAuth;
   const getEnv = () => options.env || process.env;

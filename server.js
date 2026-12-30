@@ -38,6 +38,7 @@ const modelRoutes = require('./src/routes/modelRoutes');
 const n8nRoutes = require('./src/routes/n8nRoutes');
 const routerRoutes = require('./src/routes/routerRoutes');
 const googleRoutes = require('./src/routes/googleRoutes');
+const integrationAuthRoutes = require('./src/integrations/integrationAuth').router;
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
 const { normalizeConfig: normalizeProtectedConfig, saveProtectedResourceConfig, getProtectedResourceConfig } = require('./src/protectedResourceConfig');
@@ -74,6 +75,7 @@ app.use('/api', (req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/api/persistence', persistenceRoutes);
 app.use('/api/integrations/n8n', n8nRoutes);
+app.use('/api/integrations/auth', integrationAuthRoutes);
 app.use('/api/models', modelRoutes);
 app.use('/api/router', routerRoutes);
 app.use('/api/integrations/google', googleRoutes);

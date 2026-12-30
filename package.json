@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node src/seed.js",
-    "test": "node scripts/check-text-encoding.js && node tests/providers/provider-unit.js && node tests/hybrid-router-integration-verify.js && node tests/verify.js && node tests/security-verify.js && node tests/agent-verify.js && node tests/context-verify.js && node tests/persistence-verify.js && node tests/agentic-verify.js",
+    "test": "node scripts/check-text-encoding.js && node tests/integration-auth-session-verify.js && node tests/providers/provider-unit.js && node tests/hybrid-router-integration-verify.js && node tests/verify.js && node tests/security-verify.js && node tests/agent-verify.js && node tests/context-verify.js && node tests/persistence-verify.js && node tests/agentic-verify.js",
     "test:agentic": "node tests/agentic-verify.js",
     "test:reliability": "node tests/execution-reliability-verify.js",
     "test:workflow-packages": "node tests/workflow-package-isolation-verify.js",

@@ -7,8 +7,6 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const SUPABASE_TOKEN_STORAGE_KEY = 'flowpack_supabase_access_token';
-
   const OAUTH_ERROR_MESSAGES = {
     access_denied: 'Google authorization was cancelled or denied.',
     invalid_request: 'Invalid Google OAuth callback request.',
@@ -80,41 +78,6 @@
     };
   }
 
-  function getSupabaseAccessToken(env = {}) {
-    const win = env.window || (typeof window !== 'undefined' ? window : null);
-    const storage = env.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null);
-
-    if (win && typeof win.__FLOWPACK_SUPABASE_TOKEN__ === 'string' && win.__FLOWPACK_SUPABASE_TOKEN__.trim()) {
-      return win.__FLOWPACK_SUPABASE_TOKEN__.trim();
-    }
-    if (storage) {
-      try {
-        const direct = storage.getItem(SUPABASE_TOKEN_STORAGE_KEY);
-        if (typeof direct === 'string' && direct.trim()) return direct.trim();
-        for (let i = 0; i < storage.length; i += 1) {
-          const key = storage.key(i);
-          if (key && /^sb-.*-auth-token$/i.test(key)) {
-            const parsed = JSON.parse(storage.getItem(key) || '{}');
-            if (typeof parsed?.access_token === 'string' && parsed.access_token.trim()) {
-              return parsed.access_token.trim();
-            }
-          }
-        }
-      } catch {
-        return '';
-      }
-    }
-    return '';
-  }
-
-  function setSupabaseAccessToken(token, env = {}) {
-    const storage = env.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    const cleaned = typeof token === 'string' ? token.trim() : '';
-    if (!storage) return;
-    if (cleaned) storage.setItem(SUPABASE_TOKEN_STORAGE_KEY, cleaned);
-    else storage.removeItem(SUPABASE_TOKEN_STORAGE_KEY);
-  }
-
   function handleOAuthRedirectParams(searchStr, env = {}) {
     const params = new URLSearchParams(searchStr || '');
     const status = params.get('google_status');
@@ -175,18 +138,24 @@
           setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         };
 
-    function authHeaders() {
-      const token = getSupabaseAccessToken(deps);
-      return token ? { Authorization: `Bearer ${token}` } : {};
+    async function authHeaders() {
+      const win = deps.window || (typeof window !== 'undefined' ? window : null);
+      const integrationAuth = deps.integrationAuth || win?.FlowPackIntegrationAuth;
+      if (!integrationAuth || typeof integrationAuth.ensureSession !== 'function') {
+        throw new Error('Google integration session service is unavailable. Reload FlowPack and try again.');
+      }
+      await integrationAuth.ensureSession();
+      return {};
     }
 
     async function apiJson(url, options = {}) {
       if (!fetchImpl) throw new Error('Fetch API is unavailable.');
       const res = await fetchImpl(url, {
         ...options,
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          ...authHeaders(),
+          ...await authHeaders(),
           ...(options.headers || {})
         }
       });
@@ -228,7 +197,7 @@
         googleState.loadingStatus = false;
         googleState.authRequired = err.statusCode === 401;
         googleState.lastError = err.statusCode === 401
-          ? 'Supabase authentication required. Provide a valid Supabase session token to manage Google Drive.'
+          ? 'The integration identity expired. Refresh this page and reconnect Google Drive.'
           : err.message;
         onRender();
       }
@@ -368,7 +337,8 @@
         const url = `/api/integrations/google/files/${encodeURIComponent(fileId)}/download${query ? `?${query}` : ''}`;
         const res = await fetchImpl(url, {
           method: 'GET',
-          headers: authHeaders()
+          credentials: 'same-origin',
+          headers: await authHeaders()
         });
 
         if (!res.ok) {
@@ -468,12 +438,7 @@
           </div>
         </div>
 
-        ${googleState.authRequired || !currentToken ? `
-          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-            <label for="google-supabase-token-input" class="muted-label">Supabase Bearer Token:</label>
-            <input id="google-supabase-token-input" type="password" value="${escHtml(currentToken)}" placeholder="Paste Supabase access token" style="flex:1;min-width:220px;" autocomplete="off" />
-            <button class="btn btn-outline btn-sm" id="btn-google-save-token" type="button">Apply Token</button>
-          </div>` : ''}
+        <p class="muted-text" style="margin:10px 0 0;">Google connections use a private integration identity for this browser. Your local workflows remain available without Supabase.</p>
       </div>
 
       ${isConnected ? `
@@ -554,11 +519,8 @@
   }
 
   return {
-    SUPABASE_TOKEN_STORAGE_KEY,
     OAUTH_ERROR_MESSAGES,
     createInitialGoogleState,
-    getSupabaseAccessToken,
-    setSupabaseAccessToken,
     handleOAuthRedirectParams,
     parseFilenameFromDisposition,
     createGoogleDriveController,

@@ -2,25 +2,11 @@
 
 const assert = require('assert');
 const {
-  SUPABASE_TOKEN_STORAGE_KEY,
   createInitialGoogleState,
-  getSupabaseAccessToken,
-  setSupabaseAccessToken,
   handleOAuthRedirectParams,
   createGoogleDriveController,
   renderGoogleViewHtml
 } = require('../public/googleDrive');
-
-function makeStorage(initial = {}) {
-  const map = new Map(Object.entries(initial));
-  return {
-    get length() { return map.size; },
-    key(idx) { return [...map.keys()][idx] ?? null; },
-    getItem(k) { return map.has(k) ? map.get(k) : null; },
-    setItem(k, v) { map.set(k, String(v)); },
-    removeItem(k) { map.delete(k); }
-  };
-}
 
 function makeMockJsonResponse(status, body) {
   return {
@@ -29,20 +15,6 @@ function makeMockJsonResponse(status, body) {
     headers: { get: () => 'application/json' },
     json: async () => body
   };
-}
-
-async function testTokenResolutionAndNeverStoresGoogleTokens() {
-  const storage = makeStorage();
-  setSupabaseAccessToken('supabase-jwt-123', { localStorage: storage });
-  assert.strictEqual(getSupabaseAccessToken({ localStorage: storage }), 'supabase-jwt-123');
-  assert.strictEqual(storage.getItem(SUPABASE_TOKEN_STORAGE_KEY), 'supabase-jwt-123');
-
-  // Also detects standard Supabase auth storage key.
-  const sbStorage = makeStorage({ 'sb-demo-auth-token': JSON.stringify({ access_token: 'sb-session-jwt' }) });
-  assert.strictEqual(getSupabaseAccessToken({ localStorage: sbStorage }), 'sb-session-jwt');
-
-  setSupabaseAccessToken('', { localStorage: storage });
-  assert.strictEqual(getSupabaseAccessToken({ localStorage: storage }), '');
 }
 
 function testOAuthRedirectHandling() {
@@ -67,16 +39,16 @@ function testOAuthRedirectHandling() {
 }
 
 async function testControllerAndUiStates() {
-  const storage = makeStorage({ [SUPABASE_TOKEN_STORAGE_KEY]: 'supa-bearer-abc' });
   const renderSnapshots = [];
   const toasts = [];
   let navigatedUrl = null;
   const downloadedFiles = [];
   const seenRequests = [];
+  let sessionEnsures = 0;
 
   let mockFetch = null;
   const ctrl = createGoogleDriveController({
-    localStorage: storage,
+    integrationAuth: { async ensureSession() { sessionEnsures += 1; return true; } },
     fetchImpl: async (url, init) => {
       seenRequests.push({ url, method: init?.method || 'GET', auth: init?.headers?.Authorization || null });
       return mockFetch(url, init);
@@ -85,7 +57,7 @@ async function testControllerAndUiStates() {
       renderSnapshots.push({
         loadingStatus: ctrl.state.loadingStatus,
         loadingFiles: ctrl.state.loadingFiles,
-        html: renderGoogleViewHtml(ctrl.state, getSupabaseAccessToken({ localStorage: storage }))
+        html: renderGoogleViewHtml(ctrl.state)
       });
     },
     onToast: (msg) => toasts.push(msg),
@@ -93,16 +65,18 @@ async function testControllerAndUiStates() {
     triggerBrowserDownload: (blob, filename) => downloadedFiles.push({ blob, filename })
   });
 
-  // 1. Auth failure (401) sets authRequired and shows token prompt.
+  // 1. Auth failure is shown without offering a manual token-paste workflow.
   mockFetch = async () => makeMockJsonResponse(401, { ok: false, error: 'A valid Supabase bearer token is required.' });
   await ctrl.loadStatus();
   assert.strictEqual(ctrl.state.authRequired, true);
-  assert.ok(renderSnapshots.at(-1).html.includes('Supabase authentication required'));
-  assert.ok(renderSnapshots.at(-1).html.includes('google-supabase-token-input'));
+  assert.ok(renderSnapshots.at(-1).html.includes('integration identity expired'));
+  assert.ok(!renderSnapshots.at(-1).html.includes('google-supabase-token-input'));
+  assert.ok(!renderSnapshots.at(-1).html.includes('Apply Token'));
 
   // 2. Disconnected ready state renders Connect Google Drive button & captures loading state.
   mockFetch = async (url, init) => {
-    assert.strictEqual(init.headers.Authorization, 'Bearer supa-bearer-abc');
+    assert.strictEqual(init.headers.Authorization, undefined, 'The browser must not send a Supabase bearer token.');
+    assert.strictEqual(init.credentials, 'same-origin', 'Drive requests must send the backend-managed HttpOnly session cookie.');
     if (url === '/api/integrations/google/status') {
       return makeMockJsonResponse(200, {
         ok: true,
@@ -211,7 +185,8 @@ async function testControllerAndUiStates() {
   // 8. Download behavior (success & error).
   mockFetch = async (url, init) => {
     assert.strictEqual(url, '/api/integrations/google/files/f2/download?format=docx');
-    assert.strictEqual(init.headers.Authorization, 'Bearer supa-bearer-abc');
+    assert.strictEqual(init.headers.Authorization, undefined, 'The browser must not send a Supabase bearer token.');
+    assert.strictEqual(init.credentials, 'same-origin');
     return {
       ok: true,
       status: 200,
@@ -242,15 +217,29 @@ async function testControllerAndUiStates() {
 
   // Verify no direct googleapis.com calls or Google tokens in frontend.
   assert.ok(seenRequests.every((r) => r.url.startsWith('/api/integrations/google/')));
-  assert.strictEqual(storage.getItem('google_access_token'), null);
-  assert.strictEqual(storage.getItem('google_refresh_token'), null);
+  assert.ok(sessionEnsures > 0, 'Each Google request should ensure the backend-managed session cookie.');
   assert.ok(createInitialGoogleState().files.length === 0);
 }
 
+async function testAutomaticIntegrationSessionHeader() {
+  let sessionEnsures = 0;
+  let authorization = 'not-requested';
+  const ctrl = createGoogleDriveController({
+    integrationAuth: { async ensureSession() { sessionEnsures += 1; return true; } },
+    fetchImpl: async (_url, init) => {
+      authorization = init.headers.Authorization;
+      return makeMockJsonResponse(200, { ok: true, config: { enabled: false, configured: false, ready: false }, connection: null });
+    }
+  });
+  await ctrl.loadStatus();
+  assert.ok(sessionEnsures > 0, 'Google Drive should establish its backend-managed session.');
+  assert.strictEqual(authorization, undefined, 'Supabase tokens must remain in the HttpOnly backend session cookie.');
+}
+
 async function main() {
-  await testTokenResolutionAndNeverStoresGoogleTokens();
   testOAuthRedirectHandling();
   await testControllerAndUiStates();
+  await testAutomaticIntegrationSessionHeader();
   console.log('Google Drive frontend integration verification passed.');
 }
 
