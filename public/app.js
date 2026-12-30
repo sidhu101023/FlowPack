@@ -147,8 +147,12 @@ function setGlobalError(msg) {
 }
 
 async function api(url, options = {}) {
+  const token = typeof window !== 'undefined' && window.FlowPackGoogleDrive?.getSupabaseAccessToken
+    ? window.FlowPackGoogleDrive.getSupabaseAccessToken()
+    : '';
+  const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...(options.headers || {}) },
     ...options
   });
   const contentType = res.headers.get('content-type') || '';
@@ -307,7 +311,31 @@ function switchTab(tabName) {
   } else if (tabName === 'n8n') {
     renderN8n();
     loadN8nStatus();
+  } else if (tabName === 'google') {
+    renderGoogleDrive();
+    getGoogleDriveController()?.loadStatus();
   }
+}
+
+let googleDriveControllerInstance = null;
+function renderGoogleDrive() {
+  const root = document.getElementById('google-content');
+  const mod = window.FlowPackGoogleDrive;
+  if (!root || !mod) return;
+  const ctrl = getGoogleDriveController();
+  root.innerHTML = mod.renderGoogleViewHtml(ctrl.state, mod.getSupabaseAccessToken());
+}
+
+function getGoogleDriveController() {
+  const mod = window.FlowPackGoogleDrive;
+  if (!mod) return null;
+  if (!googleDriveControllerInstance) {
+    googleDriveControllerInstance = mod.createGoogleDriveController({
+      onRender: renderGoogleDrive,
+      onToast: showToast
+    });
+  }
+  return googleDriveControllerInstance;
 }
 
 // Data Loaders
@@ -1826,6 +1854,55 @@ document.addEventListener('DOMContentLoaded', () => {
     viewN8n.addEventListener('change', (e) => {
       if (e.target.id === 'n8n-webhook-method') state.n8n.webhookMethodDraft = e.target.value;
     });
+  }
+
+  // Google Drive integration delegation
+  const viewGoogle = document.getElementById('view-google');
+  if (viewGoogle) {
+    viewGoogle.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const ctrl = getGoogleDriveController();
+      const mod = window.FlowPackGoogleDrive;
+      if (!ctrl || !mod) return;
+
+      if (btn.id === 'btn-google-refresh-status') ctrl.loadStatus();
+      else if (btn.id === 'btn-google-connect') ctrl.connect();
+      else if (btn.id === 'btn-google-disconnect') ctrl.disconnect();
+      else if (btn.id === 'btn-google-save-token') {
+        const input = document.getElementById('google-supabase-token-input');
+        mod.setSupabaseAccessToken(input ? input.value : '');
+        ctrl.loadStatus();
+      }
+      else if (btn.id === 'btn-google-clear-search') ctrl.searchFiles('');
+      else if (btn.id === 'btn-google-prev-page') ctrl.prevPage();
+      else if (btn.id === 'btn-google-next-page') ctrl.nextPage();
+      else if (btn.dataset.googleSelectId) ctrl.selectFile(btn.dataset.googleSelectId);
+      else if (btn.dataset.googleDownloadId) ctrl.downloadFile(btn.dataset.googleDownloadId);
+      else if (btn.id === 'btn-google-download-selected' && ctrl.state.selectedFile) {
+        ctrl.downloadFile(ctrl.state.selectedFile.id, ctrl.state.selectedExportFormat);
+      }
+    });
+    viewGoogle.addEventListener('submit', (e) => {
+      if (e.target.id === 'google-search-form') {
+        e.preventDefault();
+        const input = document.getElementById('google-search-input');
+        getGoogleDriveController()?.searchFiles(input ? input.value : '');
+      }
+    });
+    viewGoogle.addEventListener('change', (e) => {
+      if (e.target.id === 'google-export-format') {
+        const ctrl = getGoogleDriveController();
+        if (ctrl) ctrl.state.selectedExportFormat = e.target.value;
+      }
+    });
+  }
+
+  // Handle Google OAuth redirect parameters on page load
+  const oauthNotice = getGoogleDriveController()?.applyOAuthRedirect(window.location.search);
+  if (oauthNotice) {
+    switchTab('google');
+    showToast(oauthNotice.message);
   }
 
   // Settings Modal

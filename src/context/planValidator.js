@@ -16,7 +16,7 @@ async function validateContextToolCall(task, name, args) {
   const generated = new Set((task.generatedPaths || []).map(canonical));
   const sourcePaths = sourcePathsFor(name, args);
   if ((name === 'list_files' || name === 'search_files') && args?.path) sourcePaths.push(args.path);
-  const actionByTool = { create_folder: 'create', move_file: 'move', rename_file: 'rename', copy_file: 'copy', delete_file: 'delete', generate_report: 'generate_document', create_spreadsheet: 'generate_document', organize_files: 'move' };
+  const actionByTool = { create_folder: 'create', move_file: 'move', rename_file: 'rename', copy_file: 'copy', delete_file: 'delete', generate_report: 'generate_document', create_spreadsheet: 'generate_document', organize_files: 'move', drive_download_file: 'write' };
   const actionPermission = actionByTool[name];
   const missingFromSnapshot = [];
   for (const source of sourcePaths) {
@@ -33,7 +33,7 @@ async function validateContextToolCall(task, name, args) {
     const destination = args?.path;
     if (destination) { const permission = checkPathPermission('WRITE', destination, grants, { allowExistingDir: true, actionPermission }); if (!permission.allowed && !permission.requiresApproval) return { allowed: false, code: 'PERMISSION_DENIED', message: permission.reasonEn || 'Destination is outside the installed WRITE grant.' }; }
   }
-  if (['move_file', 'rename_file', 'copy_file'].includes(name)) {
+  if (['move_file', 'rename_file', 'copy_file', 'drive_download_file'].includes(name)) {
     const permission = checkPathPermission('WRITE', args.destination, grants, { allowExistingDir: true, actionPermission });
     if (!permission.allowed && !permission.requiresApproval) return { allowed: false, code: 'PERMISSION_DENIED', message: permission.reasonEn || 'Destination is outside the installed WRITE grant.' };
   }

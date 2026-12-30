@@ -36,11 +36,11 @@ function classifyOperation(name, args = {}) {
   const facts = affectedFileFacts(operationPaths(name, args));
   if (operationCount > LIMITS.maxBatchOperations) return { allowed: false, code: 'OPERATION_LIMIT', message: `The request contains ${operationCount} operations; limit is ${LIMITS.maxBatchOperations}.`, risk: 'critical', requiresApproval: true, operationCount, ...facts };
   let risk = 'low';
-  if (['create_folder', 'copy_file', 'generate_report', 'create_spreadsheet'].includes(name)) risk = 'medium';
+  if (['create_folder', 'copy_file', 'generate_report', 'create_spreadsheet', 'drive_download_file'].includes(name)) risk = 'medium';
   if (['move_file', 'rename_file', 'delete_file'].includes(name)) risk = 'high';
   if (name === 'organize_files') risk = operationCount > 1 ? 'high' : 'medium';
   const dest = resolveDeclaredPath(args.destination || args.path || '');
-  try { if (dest && fs.statSync(dest).isFile() && ['copy_file', 'move_file', 'rename_file', 'generate_report', 'create_spreadsheet'].includes(name)) risk = 'high'; } catch {}
+  try { if (dest && fs.statSync(dest).isFile() && ['copy_file', 'move_file', 'rename_file', 'generate_report', 'create_spreadsheet', 'drive_download_file'].includes(name)) risk = 'high'; } catch {}
   if (name === 'organize_files' && operationCount >= LIMITS.highRiskBatchCount) risk = 'critical';
   if (facts.count >= LIMITS.criticalAffectedFiles || facts.totalBytes >= LIMITS.criticalTotalBytes) risk = 'critical';
   return { allowed: true, risk, requiresApproval: risk === 'high' || risk === 'critical', operationCount, ...facts };

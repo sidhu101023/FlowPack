@@ -257,7 +257,7 @@ async function main() {
   saveWorkflows(originalWorkflows);
   saveInstalled(originalInstalled);
   assert.throws(() => new GeminiClient({ apiKey: '', model: 'test' }).assertConfigured(), /GEMINI_API_KEY/);
-  assert.strictEqual(TOOL_DECLARATIONS.length, 14);
+  assert.strictEqual(TOOL_DECLARATIONS.length, 17);
   fs.rmSync(base, { recursive: true, force: true });
   fs.rmSync(path.join(input, 'retry-later.txt'), { force: true });
   fs.rmSync(path.join(output, 'paused-folder'), { recursive: true, force: true });

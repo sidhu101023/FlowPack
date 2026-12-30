@@ -53,6 +53,13 @@
           </svg>
           <span>n8n</span>
         </button>
+        <button class="nav-tab" data-tab="google" id="tab-btn-google">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 2 19 22 19 12 2"></polygon>
+            <line x1="7" y1="19" x2="17" y2="19"></line>
+          </svg>
+          <span>Google Drive</span>
+        </button>
       </nav>
 
       <div class="topbar-right">
@@ -196,6 +203,11 @@
     <section id="view-n8n" class="view">
       <div id="n8n-content"></div>
     </section>
+
+    <!-- TAB 5: GOOGLE DRIVE INTEGRATION -->
+    <section id="view-google" class="view">
+      <div id="google-content"></div>
+    </section>
   </main>
 
   <div class="modal-backdrop hidden" id="workflow-modal" role="dialog" aria-modal="true" aria-labelledby="workflow-modal-title">
@@ -216,6 +228,7 @@
   <!-- Toast notification -->
   <div class="toast hidden" id="toast"></div>
 
+  <script src="/googleDrive.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

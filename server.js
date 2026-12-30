@@ -32,10 +32,12 @@ const { startAgentTask, startWorkflowAgentTask, answerAgentClarification, confir
 const { getTask, publicTask } = require('./src/agentMemory');
 const { getAgentTasks } = require('./src/storage');
 const { checkSupabaseConnection } = require('./src/supabaseClient');
+const { optionalSupabaseUser } = require('./src/persistence/authMiddleware');
 const persistenceRoutes = require('./src/routes/persistenceRoutes');
 const modelRoutes = require('./src/routes/modelRoutes');
 const n8nRoutes = require('./src/routes/n8nRoutes');
 const routerRoutes = require('./src/routes/routerRoutes');
+const googleRoutes = require('./src/routes/googleRoutes');
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
 const { normalizeConfig: normalizeProtectedConfig, saveProtectedResourceConfig, getProtectedResourceConfig } = require('./src/protectedResourceConfig');
@@ -74,6 +76,7 @@ app.use('/api/persistence', persistenceRoutes);
 app.use('/api/integrations/n8n', n8nRoutes);
 app.use('/api/models', modelRoutes);
 app.use('/api/router', routerRoutes);
+app.use('/api/integrations/google', googleRoutes);
 function sendApiError(res, status, code, message) {
   return res.status(status).json({ ok: false, error: { code, message } });
 }
@@ -493,20 +496,43 @@ app.post('/api/runs/start', async (req, res) => {
 app.get('/api/agent', (_req, res) => {
   res.json({ ok: true, tasks: getAgentTasks().slice(0, 50).map(publicTask) });
 });
-app.post('/api/workflows/:id/agent-run', async (req, res) => {
+function rejectSpoofedUserBody(req, res) {
+  if (req.body?.authUserId !== undefined || req.body?.userId !== undefined) {
+    res.status(400).json({ ok: false, error: 'Client-supplied authUserId or userId is not allowed; identity is derived from verified authentication.' });
+    return true;
+  }
+  return false;
+}
+function checkTaskOwnership(req, res, taskId) {
+  const task = getTask(taskId);
+  if (task?.authUserId) {
+    if (!req.authUserId) {
+      res.status(401).json({ ok: false, error: 'Authentication is required for this task.' });
+      return false;
+    }
+    if (req.authUserId !== task.authUserId) {
+      res.status(403).json({ ok: false, error: 'This execution belongs to another authenticated user.' });
+      return false;
+    }
+  }
+  return true;
+}
+app.post('/api/workflows/:id/agent-run', optionalSupabaseUser, async (req, res) => {
+  if (rejectSpoofedUserBody(req, res)) return;
   try {
-    const task = await startWorkflowAgentTask({ workflowId: req.params.id, targetPath: req.body?.targetPath, taskDescription: req.body?.taskDescription, background: true });
+    const task = await startWorkflowAgentTask({ workflowId: req.params.id, targetPath: req.body?.targetPath, taskDescription: req.body?.taskDescription, authUserId: req.authUserId || null, background: true });
     res.status(202).json({ ok: true, task: publicTask(task) });
   } catch (err) { res.status(err.statusCode || 502).json({ ok: false, error: err.message || 'Workflow agent task could not start.' }); }
 });
 
 // Local execution API. User identity is local to this single-user process; cloud APIs remain separately Supabase-authenticated.
 app.get('/api/executions', (_req, res) => res.json({ ok: true, executions: getAgentTasks().slice(0, 100).map(publicTask) }));
-app.post('/api/executions', async (req, res) => {
+app.post('/api/executions', optionalSupabaseUser, async (req, res) => {
+  if (rejectSpoofedUserBody(req, res)) return;
   try {
     const { workflowId, targetPath, instruction } = req.body || {};
     if (typeof workflowId !== 'string' || typeof targetPath !== 'string' || typeof instruction !== 'string') return res.status(400).json({ ok: false, error: 'workflowId, targetPath and instruction are required.' });
-    const task = await startWorkflowAgentTask({ workflowId, targetPath, taskDescription: instruction, background: true });
+    const task = await startWorkflowAgentTask({ workflowId, targetPath, taskDescription: instruction, authUserId: req.authUserId || null, background: true });
     return res.status(202).json({ ok: true, execution: publicTask(task) });
   } catch (error) { return res.status(error.statusCode || 400).json({ ok: false, error: error.message || 'Execution could not start.' }); }
 });
@@ -525,7 +551,8 @@ app.post('/api/executions/:id/clarify', async (req, res) => {
   try { return res.json({ ok: true, execution: publicTask(await answerAgentClarification(req.params.id, req.body?.answer)) }); }
   catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
 });
-app.post('/api/executions/:id/confirm-context', async (req, res) => {
+app.post('/api/executions/:id/confirm-context', optionalSupabaseUser, async (req, res) => {
+  if (!checkTaskOwnership(req, res, req.params.id)) return;
   try { return res.status(202).json({ ok: true, execution: publicTask(await confirmAgentContext(req.params.id, req.body?.rejectedMappings || [], undefined, true)) }); }
   catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
 });
@@ -633,7 +660,8 @@ app.post('/api/executions/:id/reject-context', (req, res) => {
   try { return res.json({ ok: true, execution: publicTask(rejectAgentContext(req.params.id)) }); }
   catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
 });
-app.post('/api/executions/:id/confirm-plan', async (req, res) => {
+app.post('/api/executions/:id/confirm-plan', optionalSupabaseUser, async (req, res) => {
+  if (!checkTaskOwnership(req, res, req.params.id)) return;
   try { return res.status(req.body?.approved === false ? 200 : 202).json({ ok: true, execution: publicTask(await confirmAgentActionPlan(req.params.id, req.body?.approved, undefined, req.body?.approved !== false)) }); }
   catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
 });
@@ -647,14 +675,19 @@ app.post('/api/executions/:id/pause', (req, res) => { try { return res.json({ ok
 app.post('/api/executions/:id/resume', async (req, res) => { try { return res.status(202).json({ ok: true, execution: publicTask(await resumeAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
 app.post('/api/executions/:id/cancel', (req, res) => { try { return res.json({ ok: true, execution: publicTask(cancelAgentTask(req.params.id)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
 app.post('/api/executions/:id/retry', async (req, res) => { try { return res.status(202).json({ ok: true, execution: publicTask(await retryAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
-app.post('/api/executions/:id/approve', async (req, res) => { try { return res.status(202).json({ ok: true, execution: publicTask(await approveAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); } });
-app.post('/api/agent/start', async (req, res) => {
+app.post('/api/executions/:id/approve', optionalSupabaseUser, async (req, res) => {
+  if (!checkTaskOwnership(req, res, req.params.id)) return;
+  try { return res.status(202).json({ ok: true, execution: publicTask(await approveAgentTask(req.params.id, undefined, true)) }); } catch (error) { return res.status(error.statusCode || 500).json({ ok: false, error: error.message }); }
+});
+app.post('/api/agent/start', optionalSupabaseUser, async (req, res) => {
+  if (rejectSpoofedUserBody(req, res)) return;
   try {
-    const task = await startAgentTask({ instruction: req.body?.instruction, readPaths: req.body?.readPaths, writePaths: req.body?.writePaths, background: true });
+    const task = await startAgentTask({ instruction: req.body?.instruction, readPaths: req.body?.readPaths, writePaths: req.body?.writePaths, authUserId: req.authUserId || null, background: true });
     res.status(202).json({ ok: true, task: publicTask(task) });
   } catch (err) { res.status(err.statusCode || 502).json({ ok: false, error: err.message || 'Agent task could not start.' }); }
 });
-app.post('/api/agent/:taskId/approve', async (req, res) => {
+app.post('/api/agent/:taskId/approve', optionalSupabaseUser, async (req, res) => {
+  if (!checkTaskOwnership(req, res, req.params.taskId)) return;
   try { res.status(202).json({ ok: true, task: publicTask(await approveAgentTask(req.params.taskId, undefined, true)) }); }
   catch (err) { res.status(err.statusCode || 500).json({ ok: false, error: err.message }); }
 });

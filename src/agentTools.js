@@ -12,6 +12,8 @@ const { z } = require('zod');
 const { resolveDeclaredPath, resolveRealPath, SANDBOX_ROOT, WORKSPACE_ROOT, PROTECTED_OUTSIDE_DIR, isPathWithin, checkPathPermission, assertPathPermission } = require('./sandboxGuard');
 const { appendAuditLedger, appendRunSnapshotEntries } = require('./storage');
 const { withPathLocks } = require('./pathLocks');
+const { GoogleDriveService } = require('./integrations/google/googleDriveService');
+const { UUID } = require('./persistence/common');
 
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_DOCUMENT_BYTES = Number(process.env.AGENT_MAX_DOCUMENT_BYTES || 5 * 1024 * 1024);
@@ -26,6 +28,9 @@ const spreadsheetRow = z.union([
   z.object({ values: z.array(cellValue).max(100) }).strict()
 ]);
 const spreadsheetSheet = z.object({ name: z.string().min(1).max(31), columns: z.array(z.object({ header: z.string().min(1).max(120), key: z.string().min(1).max(120), width: z.number().int().min(5).max(80).optional() }).strict()).min(1).max(100), rows: z.array(spreadsheetRow).max(2000) }).strict();
+const driveFileIdSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{1,256}$/, 'must be a valid Google Drive file ID');
+const driveExportFormatSchema = z.enum(['pdf', 'docx', 'txt', 'xlsx', 'csv', 'pptx']);
+const driveOrderBySchema = z.enum(['modifiedTime desc', 'modifiedTime', 'name', 'name desc', 'createdTime desc', 'createdTime']);
 const TOOL_INPUT_SCHEMAS = {
   list_files: z.object({ path: relativePath, recursive: z.boolean().optional(), extensions: z.array(z.string().max(20)).max(30).optional(), max_depth: z.number().int().min(0).max(20).optional(), limit: z.number().int().min(1).max(MAX_RESULTS).optional() }).strict(),
   get_file_metadata: commonPath, read_text_file: commonPath, read_file: commonPath,
@@ -35,7 +40,10 @@ const TOOL_INPUT_SCHEMAS = {
   read_document: z.object({ path: relativePath, max_chars: z.number().int().min(100).max(50000).optional() }).strict(),
   generate_report: z.object({ path: relativePath, content: z.string().max(MAX_READ_BYTES) }).strict(),
   create_spreadsheet: z.object({ path: relativePath.refine((p) => path.extname(p).toLowerCase() === '.xlsx', 'must end in .xlsx'), sheets: z.array(spreadsheetSheet).min(1).max(20) }).strict().refine((input) => input.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0) <= 5000, 'may contain at most 5000 rows total'),
-  organize_files: z.object({ operations: z.array(operation).max(100) }).strict()
+  organize_files: z.object({ operations: z.array(operation).max(100) }).strict(),
+  drive_list_files: z.object({ pageSize: z.number().int().min(1).max(100).optional(), pageToken: z.string().min(1).max(1024).optional(), folderId: driveFileIdSchema.optional(), includeTrashed: z.boolean().optional(), orderBy: driveOrderBySchema.optional() }).strict(),
+  drive_search_files: z.object({ q: z.string().trim().min(1).max(500).optional(), name: z.string().trim().min(1).max(200).optional(), mimeType: z.string().trim().regex(/^[a-z0-9.+-]+\/[a-z0-9.+_-]+$/i, 'must be a valid MIME type').optional(), pageSize: z.number().int().min(1).max(100).optional(), pageToken: z.string().min(1).max(1024).optional(), includeTrashed: z.boolean().optional(), orderBy: driveOrderBySchema.optional() }).strict(),
+  drive_download_file: z.object({ fileId: driveFileIdSchema, destination: relativePath, format: driveExportFormatSchema.optional() }).strict()
 };
 function validateInput(name, args) {
   const schema = TOOL_INPUT_SCHEMAS[name];
@@ -147,7 +155,7 @@ function recordFileWrite(task, filePath, bytes, previous = null) {
   snapshot(task, { action: previous === null ? 'WRITE' : 'OVERWRITE', beforePath: previous === null ? null : filePath, afterPath: filePath, existedBefore: previous !== null, beforeContentBase64: previous === null ? null : previous.toString('base64'), afterContentBase64: bytes.toString('base64') });
 }
 
-function createAgentTools(task) {
+function createAgentTools(task, toolOptions = {}) {
   async function move(source, destination, kind = 'move', options = {}) {
     const initialSource = safePath(source), initialDestination = safePath(destination);
     return withPathLocks([initialSource, path.dirname(initialSource), initialDestination, path.dirname(initialDestination)], async () => {
@@ -546,6 +554,89 @@ function createAgentTools(task) {
       audit(task, 'create_spreadsheet', 'completed', rel(check.resolved));
       return { path: rel(check.resolved), bytes: bytes.length, worksheets: verifyWorkbook.worksheets.map((sheet) => sheet.name), verified: true };
       } finally { if (fs.existsSync(tmp)) await fs.promises.unlink(tmp).catch(() => {}); }
+      });
+    },
+    async drive_list_files(args) {
+      const parsed = validateInput('drive_list_files', args);
+      const userIdCheck = UUID.safeParse(task.authUserId);
+      if (!userIdCheck.success) throw Object.assign(new Error('Authenticated user context is required for Google Drive tools.'), { code: 'AUTH_REQUIRED' });
+      const driveServiceFactory = toolOptions.driveServiceFactory || task.driveServiceFactory;
+      const driveService = typeof driveServiceFactory === 'function'
+        ? driveServiceFactory(userIdCheck.data)
+        : new GoogleDriveService({ userId: userIdCheck.data });
+      return driveService.listFiles(parsed);
+    },
+    async drive_search_files(args) {
+      const parsed = validateInput('drive_search_files', args);
+      const userIdCheck = UUID.safeParse(task.authUserId);
+      if (!userIdCheck.success) throw Object.assign(new Error('Authenticated user context is required for Google Drive tools.'), { code: 'AUTH_REQUIRED' });
+      const driveServiceFactory = toolOptions.driveServiceFactory || task.driveServiceFactory;
+      const driveService = typeof driveServiceFactory === 'function'
+        ? driveServiceFactory(userIdCheck.data)
+        : new GoogleDriveService({ userId: userIdCheck.data });
+      return driveService.searchFiles(parsed);
+    },
+    async drive_download_file(args, options = {}) {
+      const parsed = validateInput('drive_download_file', args);
+      const userIdCheck = UUID.safeParse(task.authUserId);
+      if (!userIdCheck.success) throw Object.assign(new Error('Authenticated user context is required for Google Drive tools.'), { code: 'AUTH_REQUIRED' });
+      const initialTarget = safePath(parsed.destination);
+      return withPathLocks([initialTarget, path.dirname(initialTarget)], async () => {
+        const check = assertWritableTarget(task, parsed.destination, { ...options, actionPermission: 'write' });
+        if (check.approval) return check;
+        audit(task, 'drive_download_file', 'intent', rel(check.resolved));
+        if (!fs.existsSync(path.dirname(check.resolved))) {
+          const parentCheck = checkPathPermission('WRITE', path.dirname(parsed.destination).replace(/\\/g, '/'), task.grants, { allowExistingDir: true, actionPermission: 'create' });
+          if (!parentCheck.allowed) throw new Error(parentCheck.reasonEn || 'Creating the destination folder is not allowed.');
+        }
+        const driveServiceFactory = toolOptions.driveServiceFactory || task.driveServiceFactory;
+        const driveService = typeof driveServiceFactory === 'function'
+          ? driveServiceFactory(userIdCheck.data)
+          : new GoogleDriveService({ userId: userIdCheck.data });
+        const download = await driveService.downloadFile(parsed.fileId, { format: parsed.format });
+        const bytes = download.buffer;
+        await fs.promises.mkdir(path.dirname(check.resolved), { recursive: true });
+        const previous = check.exists ? await fs.promises.readFile(check.resolved) : null;
+        const previousStat = check.exists ? await fs.promises.stat(check.resolved) : null;
+        const tmp = `${check.resolved}.${process.pid}.${crypto.randomUUID()}.tmp`;
+        try {
+          await fs.promises.writeFile(tmp, bytes, { flag: 'wx' });
+          const finalCheck = assertWritableTarget(task, parsed.destination, { ...options, actionPermission: 'write' });
+          if (finalCheck.approval) return finalCheck;
+          if (finalCheck.exists !== check.exists || resolveRealPath(finalCheck.resolved) !== resolveRealPath(check.resolved) || resolveRealPath(path.dirname(finalCheck.resolved)) !== resolveRealPath(path.dirname(check.resolved))) {
+            throw new Error('Output permissions or destination changed during Google Drive download.');
+          }
+          if (check.exists) {
+            const currentStat = await fs.promises.stat(check.resolved);
+            if (currentStat.dev !== previousStat.dev || currentStat.ino !== previousStat.ino || currentStat.size !== previousStat.size || currentStat.mtimeMs !== previousStat.mtimeMs || !(await fs.promises.readFile(check.resolved)).equals(previous)) {
+              throw new Error('Destination changed after approval preflight; no file was written.');
+            }
+          } else if (fs.existsSync(check.resolved)) {
+            throw new Error('Destination appeared after approval preflight; no file was written.');
+          }
+          recordFileWrite(task, check.resolved, bytes, previous);
+          if (check.exists) await fs.promises.rename(tmp, check.resolved);
+          else {
+            try { await fs.promises.link(tmp, check.resolved); }
+            catch (linkErr) {
+              if (linkErr.code !== 'EPERM' && linkErr.code !== 'EXDEV') throw linkErr;
+              await fs.promises.copyFile(tmp, check.resolved, fs.constants.COPYFILE_EXCL);
+            }
+            await fs.promises.unlink(tmp);
+          }
+          const verified = (await fs.promises.readFile(check.resolved)).equals(bytes);
+          if (!verified) throw new Error('Downloaded Google Drive file failed disk verification.');
+          audit(task, 'drive_download_file', 'completed', rel(check.resolved));
+          return {
+            path: rel(check.resolved),
+            fileId: download.metadata.id,
+            driveName: download.metadata.name,
+            mimeType: download.contentType,
+            bytes: download.size,
+            exportedFormat: download.exportedFormat,
+            verified
+          };
+        } finally { if (fs.existsSync(tmp)) await fs.promises.unlink(tmp).catch(() => {}); }
       });
     }
   };
