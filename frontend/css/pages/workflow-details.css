@@ -1,0 +1,67 @@
+/* Workflow Details Page Styles */
+.wf-details-main {
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 28px 32px 48px;
+}
+
+.wf-details-container {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.wf-details-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.wf-details-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 18px;
+}
+
+.wf-details-card {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-bullet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-bullet-list li {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #CBD5E1;
+  padding-left: 14px;
+  position: relative;
+}
+
+.wf-bullet-list li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: var(--accent-cyan);
+}
+
+@media (max-width: 860px) {
+  .wf-details-main {
+    padding: 58px 16px 32px;
+  }
+  .wf-details-grid {
+    grid-template-columns: 1fr;
+  }
+}

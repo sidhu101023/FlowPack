@@ -1,0 +1,122 @@
+/* New Chat Initial Hero & Page-Specific Styles */
+.initial-hero-stack {
+  width: 100%;
+  max-width: 660px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+/* Row of 6 Integration Icons above Greeting */
+.integration-icons-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.integration-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  transition: all var(--transition-fast);
+}
+
+.integration-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--border-default);
+  transform: translateY(-1px);
+}
+
+.integration-icon-btn.connected::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-success);
+  border: 1.5px solid var(--bg-canvas);
+}
+
+.integration-icon-btn.disconnected {
+  opacity: 0.78;
+}
+
+.integration-icon-btn.disconnected:hover {
+  opacity: 1;
+}
+
+/* Greeting + Editable Workflow Name Chip */
+.greeting-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 4px;
+}
+
+.workflow-name-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workflow-name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: all var(--transition-fast);
+}
+
+.workflow-name-chip:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.workflow-name-chip.is-placeholder {
+  color: var(--text-secondary);
+}
+
+.workflow-name-input {
+  min-width: 170px;
+  max-width: 300px;
+  text-align: center;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.2);
+}
+
+.workflow-context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  color: var(--accent-cyan);
+  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+}

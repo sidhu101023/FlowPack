@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title>FlowPack — Sign in</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338BDF8' stroke-width='2'%3E%3Ccircle cx='6' cy='6' r='2.5'/%3E%3Ccircle cx='18' cy='6' r='2.5'/%3E%3Ccircle cx='12' cy='18' r='2.5'/%3E%3Cpath d='M8.2 7.2 10.8 15.8M15.8 7.2 13.2 15.8M8.5 6h7'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/auth/auth-base.css" />
+  <link rel="stylesheet" href="/css/auth/login.css" />
+</head>
+<body class="auth-viewport">
+  <header class="auth-topbar">
+    <a class="auth-brand" href="/" aria-label="FlowPack home">
+      <span class="auth-brand-badge" aria-hidden="true">F</span>
+      <span>FlowPack</span>
+    </a>
+  </header>
+
+  <main class="auth-main">
+    <section class="auth-branding" aria-labelledby="auth-hero-heading">
+      <span class="auth-pill">FLOWPACK PLATFORM</span>
+      <h1 class="auth-hero-title" id="auth-hero-heading">Your work,<br />accelerated.</h1>
+      <p class="auth-hero-desc">
+        Access your agentic workflows, templates, and team workspaces in one secure cloud platform.
+      </p>
+    </section>
+
+    <section class="auth-card" aria-labelledby="login-card-title">
+      <div class="auth-card-head">
+        <h2 class="auth-card-title" id="login-card-title">Sign in</h2>
+        <p class="auth-card-subtitle">Welcome back! Enter your credentials to continue.</p>
+      </div>
+
+      <div id="login-alert" class="auth-alert hidden" role="status" aria-live="polite"></div>
+
+      <button type="button" class="auth-google-btn" id="login-google-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.05 3.02l3.31 2.57c1.93-1.78 3.04-4.4 3.04-7.5 0-.72-.06-1.42-.19-2.09H12z"/>
+          <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.61-2.42l-3.31-2.57c-.92.62-2.1.99-3.3.99-2.54 0-4.69-1.71-5.46-4.02H3.12v2.64A10 10 0 0 0 12 22z"/>
+          <path fill="#FBBC05" d="M6.54 13.98A6 6 0 0 1 6.22 12c0-.69.12-1.35.32-1.98V7.38H3.12A10 10 0 0 0 2 12c0 1.61.39 3.14 1.12 4.62l3.42-2.64z"/>
+          <path fill="#4285F4" d="M12 6c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.01 14.7 2 12 2a10 10 0 0 0-8.88 5.38l3.42 2.64C7.31 7.71 9.46 6 12 6z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+
+      <div class="auth-divider"><span>or sign in with email</span></div>
+
+      <form class="auth-form" id="login-form" novalidate>
+        <div class="auth-field">
+          <label class="auth-label" for="login-email">Email address</label>
+          <div class="auth-input-wrap">
+            <input
+              class="auth-input"
+              id="login-email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              placeholder="name@company.com"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="auth-field">
+          <div class="auth-label-row">
+            <label class="auth-label" for="login-password">Password</label>
+            <a class="auth-link" href="/forgot-password" data-preserve-next>Forgot password?</a>
+          </div>
+          <div class="auth-input-wrap has-toggle">
+            <input
+              class="auth-input"
+              id="login-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="••••••••••••"
+              required
+            />
+            <button type="button" class="auth-eye-btn" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false"></button>
+          </div>
+        </div>
+
+        <div class="login-remember-row">
+          <label class="auth-checkbox-row" for="login-remember">
+            <input type="checkbox" id="login-remember" name="rememberMe" checked />
+            <span>Remember me</span>
+          </label>
+        </div>
+
+        <button type="submit" class="auth-submit-btn" id="login-submit">
+          <span>Sign in</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <div class="auth-footer-switch">
+        New to FlowPack? <a href="/signup" data-preserve-next>Create an account</a>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/auth/login.js"></script>
+</body>
+</html>

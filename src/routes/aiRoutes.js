@@ -23,6 +23,12 @@ router.post("/prompt", async (req, res, next) => {
     const result = await generateText(prompt);
     res.json({ success: true, ...result });
   } catch (error) {
+    if (error?.routingDecision || ['ALL_MODELS_FAILED', 'NO_MODEL_AVAILABLE', 'NETWORK_ERROR', 'TIMEOUT', 'PROVIDER_UNAVAILABLE', 'AUTHENTICATION_FAILED', 'RATE_LIMITED'].includes(error?.code)) {
+      return res.status(503).json({
+        success: false,
+        error: { code: error.code || "MODEL_UNAVAILABLE", message: error.message || "No AI model is currently reachable." }
+      });
+    }
     next(error);
   }
 });

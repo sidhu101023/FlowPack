@@ -39,6 +39,7 @@ const modelRoutes = require('./src/routes/modelRoutes');
 const n8nRoutes = require('./src/routes/n8nRoutes');
 const routerRoutes = require('./src/routes/routerRoutes');
 const googleRoutes = require('./src/routes/googleRoutes');
+const aiRoutes = require('./src/routes/aiRoutes');
 const integrationAuthRoutes = require('./src/integrations/integrationAuth').router;
 const { getRunSnapshot, appendAuditLedger } = require('./src/storage');
 const { executeUndoActions } = require('./src/sandboxGuard');
@@ -73,9 +74,38 @@ app.use('/api', (req, res, next) => {
   if (bucket.count > limit) { res.set('Retry-After', String(Math.max(1, Math.ceil((windowMs - (now - bucket.startedAt)) / 1000)))); return sendApiError(res, 429, 'RATE_LIMITED', 'Too many requests. Try again shortly.'); }
   return next();
 });
+app.get(['/', '/new-chat'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'new-chat.html'));
+});
+app.get('/library', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'library.html'));
+});
+app.get('/my-workflows', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'my-workflows.html'));
+});
+app.get('/connected-integrations', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'connected-integrations.html'));
+});
+app.get('/workflow-details', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'workflow-details.html'));
+});
+app.get('/legacy', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+app.use('/frontend', express.static(path.join(__dirname, 'frontend')));
+app.use(express.static(path.join(__dirname, 'frontend')));
 app.use(express.static(path.join(__dirname, 'public')));
-app.get(['/account', '/login', '/signup', '/forgot-password', '/reset-password'], (_req, res) => {
+app.get('/account', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'account.html'));
+});
+app.get('/login', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'login.html'));
+});
+app.get('/signup', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'signup.html'));
+});
+app.get(['/forgot-password', '/reset-password'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'frontend', 'pages', 'forgot-password.html'));
 });
 app.use('/api/auth', accountAuthRoutes);
 app.use('/api/persistence', persistenceRoutes);
@@ -84,6 +114,7 @@ app.use('/api/integrations/auth', integrationAuthRoutes);
 app.use('/api/models', modelRoutes);
 app.use('/api/router', routerRoutes);
 app.use('/api/integrations/google', googleRoutes);
+app.use('/api/ai', aiRoutes);
 function sendApiError(res, status, code, message) {
   return res.status(status).json({ ok: false, error: { code, message } });
 }
@@ -719,7 +750,7 @@ app.post('/api/agent/:taskId/undo', (req, res) => {
   const task = getTask(req.params.taskId);
   if (!task) return res.status(404).json({ ok: false, error: 'Agent task not found.' });
   if (task.reviewDecision === 'kept') return res.status(409).json({ ok: false, error: 'A kept execution cannot be undone from this review screen.' });
-  if (!['completed', 'limit_reached', 'failed', 'denied'].includes(task.status)) return res.status(409).json({ ok: false, error: 'Undo is available after the execution has stopped.' });
+  if (!['completed', 'limit_reached', 'failed', 'denied', 'cancelled'].includes(task.status)) return res.status(409).json({ ok: false, error: 'Undo is available after the execution has stopped.' });
   if (task.undoInProgress || task.reviewDecision === 'reverted') return res.status(409).json({ ok: false, error: 'This execution has already been reverted or is being reverted.' });
   try {
     task.undoInProgress = true;

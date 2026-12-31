@@ -1,0 +1,59 @@
+/* Create Account Page Styles */
+.signup-strength-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.signup-strength-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.signup-strength-bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.2);
+  transition: background-color var(--transition-fast);
+}
+
+.signup-strength-bar.active-weak {
+  background: #EF4444;
+}
+
+.signup-strength-bar.active-fair {
+  background: #F59E0B;
+}
+
+.signup-strength-bar.active-good {
+  background: #22D3EE;
+}
+
+.signup-strength-bar.active-strong {
+  background: #10B981;
+}
+
+.signup-strength-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--auth-text-secondary);
+}
+
+.signup-policy-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #60A5FA;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.signup-policy-btn:hover {
+  color: var(--auth-cyan);
+}

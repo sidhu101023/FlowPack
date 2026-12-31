@@ -63,14 +63,17 @@ function isSecureRequest(req) {
   return Boolean(req?.secure || String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https');
 }
 
-function setAccountCookie(req, res, session, key) {
-  res.cookie(ACCOUNT_COOKIE, encryptSession(session, key), {
+function setAccountCookie(req, res, session, key, { rememberMe = true } = {}) {
+  const options = {
     httpOnly: true,
     secure: isSecureRequest(req),
     sameSite: 'strict',
-    path: ACCOUNT_COOKIE_PATH,
-    maxAge: COOKIE_MAX_AGE_MS
-  });
+    path: ACCOUNT_COOKIE_PATH
+  };
+  if (rememberMe !== false) {
+    options.maxAge = COOKIE_MAX_AGE_MS;
+  }
+  res.cookie(ACCOUNT_COOKIE, encryptSession(session, key), options);
 }
 
 function clearAccountCookie(req, res) {
@@ -207,10 +210,10 @@ function createAccountSessionManager(options = {}) {
     return { user, session, supabaseUserClient: makeUserClient(session.access_token) };
   }
 
-  function acceptSession(req, res, session) {
+  function acceptSession(req, res, session, options = {}) {
     if (!session) return false;
     const key = parseEncryptionKey(env.CONNECTOR_CREDENTIAL_ENCRYPTION_KEY);
-    setAccountCookie(req, res, session, key);
+    setAccountCookie(req, res, session, key, options);
     return true;
   }
 
@@ -309,7 +312,7 @@ function createAccountRouter(options = {}) {
       const payload = await authRequest('/token?grant_type=password', { body: { email, password: req.body.password } });
       const session = sessionFromPayload(payload);
       if (!session) throw new AccountAuthError('Sign in did not return a session. Verify your email and try again.', 401, 'LOGIN_FAILED');
-      manager.acceptSession(req, res, session);
+      manager.acceptSession(req, res, session, { rememberMe: req.body?.rememberMe !== false });
       return res.json({ ok: true, user: safeUser(payload.user) });
     } catch (error) { return sendError(res, error); }
   });

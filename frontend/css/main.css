@@ -1,0 +1,22 @@
+/* FlowPack Main Stylesheet Import Order */
+@import url('./base/variables.css');
+@import url('./base/reset.css');
+@import url('./base/typography.css');
+@import url('./base/animations.css');
+
+@import url('./layout/sidebar.css');
+@import url('./layout/workspace.css');
+@import url('./layout/responsive.css');
+
+@import url('./components/buttons.css');
+@import url('./components/cards.css');
+@import url('./components/prompt-bar.css');
+@import url('./components/audit-log.css');
+@import url('./components/timeline.css');
+@import url('./components/modals.css');
+
+@import url('./pages/new-chat.css');
+@import url('./pages/workflow-details.css');
+@import url('./pages/library.css');
+@import url('./pages/my-workflows.css');
+@import url('./pages/connected-integrations.css');

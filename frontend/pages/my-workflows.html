@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowPack — My Workflows</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338BDF8' stroke-width='2'%3E%3Ccircle cx='6' cy='6' r='2.5'/%3E%3Ccircle cx='18' cy='6' r='2.5'/%3E%3Ccircle cx='12' cy='18' r='2.5'/%3E%3Cpath d='M8.2 7.2 10.8 15.8M15.8 7.2 13.2 15.8M8.5 6h7'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/main.css" />
+</head>
+<body data-page="my-workflows">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="FlowPack Navigation"></aside>
+
+    <main class="workspace-main aurora-bg">
+      <div class="workspace-topbar">
+        <div class="workspace-topbar-left">
+          <button type="button" class="glass-icon-pill mobile-only-btn" id="btn-mobile-menu" aria-label="Open menu">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="18" x2="20" y2="18"></line></svg>
+            <span>Menu</span>
+          </button>
+        </div>
+        <div class="workspace-topbar-right">
+          <button type="button" class="glass-icon-pill mobile-only-btn" id="btn-mobile-details" aria-label="Toggle workflow details">
+            <span>Details</span>
+          </button>
+        </div>
+      </div>
+
+      <section class="catalog-workspace" aria-label="My Workflows">
+        <div class="catalog-center-col" id="mywf-center-col">
+          <header class="catalog-header">
+            <h1 class="catalog-title">My Workflows</h1>
+            <p class="catalog-subtitle">Manage, configure permissions, and run your installed agentic workflows</p>
+          </header>
+
+          <div id="mywf-search-slot"></div>
+          <div id="mywf-filters-slot"></div>
+
+          <div class="catalog-grid-scroll">
+            <div class="catalog-grid" id="mywf-grid"></div>
+          </div>
+        </div>
+
+        <aside class="glass-panel wf-details-panel" id="mywf-details-panel" aria-label="Workflow Details"></aside>
+      </section>
+    </main>
+  </div>
+
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+  <div class="modal-backdrop hidden" id="modal-root"></div>
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/js/core/app.js"></script>
+</body>
+</html>
