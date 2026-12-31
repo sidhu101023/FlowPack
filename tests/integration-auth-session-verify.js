@@ -109,7 +109,7 @@ async function main() {
 
   const disabledManager = createIntegrationSessionManager({
     env: { CONNECTOR_CREDENTIAL_ENCRYPTION_KEY: ENCRYPTION_KEY },
-    getClient: () => ({ auth: { async signInAnonymously() { return { error: { status: 400 } }; } } }),
+    getClient: () => ({ auth: { async signInAnonymously() { return { error: { status: 422 } }; } } }),
     resolveToken: async () => assert.fail('Disabled anonymous Auth must not verify a token.')
   });
   await assert.rejects(() => disabledManager.ensure({ headers: {} }, fakeResponse()), (error) => error.code === 'ANONYMOUS_AUTH_UNAVAILABLE' && error.statusCode === 503);

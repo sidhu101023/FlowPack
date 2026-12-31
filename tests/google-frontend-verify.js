@@ -69,7 +69,8 @@ async function testControllerAndUiStates() {
   mockFetch = async () => makeMockJsonResponse(401, { ok: false, error: 'A valid Supabase bearer token is required.' });
   await ctrl.loadStatus();
   assert.strictEqual(ctrl.state.authRequired, true);
-  assert.ok(renderSnapshots.at(-1).html.includes('integration identity expired'));
+  assert.ok(renderSnapshots.at(-1).html.includes('Sign in to your FlowPack account'));
+  assert.ok(renderSnapshots.at(-1).html.includes('/account?next=%2F'));
   assert.ok(!renderSnapshots.at(-1).html.includes('google-supabase-token-input'));
   assert.ok(!renderSnapshots.at(-1).html.includes('Apply Token'));
 

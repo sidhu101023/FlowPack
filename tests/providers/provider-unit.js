@@ -86,7 +86,11 @@ async function main() {
   const before = process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_API_KEY;
   try { await assert.rejects(() => new OpenRouterProvider({ apiKey: '' }).generate(routerModel, 'test'), (error) => error.code === 'NOT_CONFIGURED'); }
   finally { if (before !== undefined) process.env.OPENROUTER_API_KEY = before; }
-  assert.strictEqual(registry.getAllModels().length, 5);
+  assert.deepStrictEqual(
+    registry.getAllModels().map((entry) => entry.id).sort(),
+    ['cloud-gemma-26b', 'cloud-nemotron-lightning', 'cloud-nemotron-ultra', 'local-llama-3.2-3b', 'local-qwen3-4b', 'local-qwen3-8b'].sort(),
+    'The model registry should expose all six configured local and cloud models.'
+  );
   assert.strictEqual(manager.TEST_PROMPT, 'Explain what FlowPack is in two sentences.');
   console.log('Model provider unit verification passed (mocked HTTP only).');
 }

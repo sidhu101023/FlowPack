@@ -33,6 +33,7 @@ const { getTask, publicTask } = require('./src/agentMemory');
 const { getAgentTasks } = require('./src/storage');
 const { checkSupabaseConnection } = require('./src/supabaseClient');
 const { optionalSupabaseUser } = require('./src/persistence/authMiddleware');
+const accountAuthRoutes = require('./src/auth/accountAuth').router;
 const persistenceRoutes = require('./src/routes/persistenceRoutes');
 const modelRoutes = require('./src/routes/modelRoutes');
 const n8nRoutes = require('./src/routes/n8nRoutes');
@@ -73,6 +74,10 @@ app.use('/api', (req, res, next) => {
   return next();
 });
 app.use(express.static(path.join(__dirname, 'public')));
+app.get(['/account', '/login', '/signup', '/forgot-password', '/reset-password'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'account.html'));
+});
+app.use('/api/auth', accountAuthRoutes);
 app.use('/api/persistence', persistenceRoutes);
 app.use('/api/integrations/n8n', n8nRoutes);
 app.use('/api/integrations/auth', integrationAuthRoutes);

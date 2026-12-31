@@ -5,6 +5,7 @@ const express = require('express');
 const { getSupabaseClient } = require('../supabaseClient');
 const { resolveSupabaseToken } = require('../persistence/authMiddleware');
 const { parseEncryptionKey } = require('./google/googleConfig');
+const { cookieValue: accountCookieValue, createAccountSessionManager } = require('../auth/accountAuth');
 
 const COOKIE_NAME = 'flowpack_integration_session';
 const COOKIE_PATH = '/api/integrations';
@@ -12,6 +13,7 @@ const COOKIE_AAD = Buffer.from('flowpack:integration-session:v1', 'utf8');
 const COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_MARGIN_MS = 60 * 1000;
 const inFlightRefreshes = new Map();
+const accountSessionManager = createAccountSessionManager();
 
 function cookieValue(req, name = COOKIE_NAME) {
   const header = String(req?.headers?.cookie || '');
@@ -100,13 +102,14 @@ function createIntegrationSessionManager(options = {}) {
   const getClient = options.getClient || (() => getSupabaseClient('anon'));
   const verifyToken = options.resolveToken || resolveSupabaseToken;
   const now = options.now || Date.now;
+  const accountManager = options.accountSessionManager || accountSessionManager;
 
   async function newSession(client) {
     try {
       const result = await client.auth.signInAnonymously();
       return sessionFromAuthResult(result);
     } catch (error) {
-      if (error.statusCode === 400) {
+      if (error.statusCode === 400 || error.statusCode === 422) {
         error.statusCode = 503;
         error.code = 'ANONYMOUS_AUTH_UNAVAILABLE';
         error.message = 'Supabase anonymous sign-ins are unavailable. Enable anonymous sign-ins in Supabase Auth settings.';
@@ -126,6 +129,13 @@ function createIntegrationSessionManager(options = {}) {
   }
 
   async function ensure(req, res) {
+    // Registered FlowPack accounts take precedence for Google ownership. A legacy
+    // anonymous integration cookie remains a separate identity until the user
+    // explicitly reconnects Google while signed in; no rows are transferred here.
+    if (accountCookieValue(req)) {
+      const account = await accountManager.ensure(req, res);
+      return { userId: account.user.id, supabaseUserClient: account.supabaseUserClient };
+    }
     let encryptionKey;
     try { encryptionKey = parseEncryptionKey(env.CONNECTOR_CREDENTIAL_ENCRYPTION_KEY); }
     catch {

@@ -16,15 +16,30 @@ FlowPack remains local-first. Workflows, installations, executions, audit histor
 
    The service-role key is privileged and stays backend-only. It is used by the Google credential and OAuth-state repositories. Neither the service-role key nor the anon key is returned to browser code; the backend uses both for integration session creation, verification, and user-scoped clients.
 
-## Google integration identity
+## FlowPack accounts and local mode
 
-Google Drive uses a Supabase anonymous Auth identity for each browser profile. FlowPack creates that identity only when the Google Drive integration is opened; normal local workflows do not sign in to Supabase or depend on a Supabase connection. The backend stores the Supabase session in an encrypted, `HttpOnly`, same-site cookie and refreshes it server-side. Supabase access and refresh tokens are not returned to browser JavaScript or stored in local storage. The backend binds Google OAuth state and encrypted credentials to the verified Supabase user ID. No FlowPack login or registration screen is provided.
+Open `/account` to create an account, sign in, edit the supported `full_name` profile field, request password recovery, or sign out. Email and password requests go through the backend to Supabase Auth. The browser receives only an encrypted, `HttpOnly`, `SameSite=Strict` cookie; access and refresh tokens are not returned to browser JavaScript. Session refresh and JWT verification happen on the backend. Account mutations require a same-origin request. The cookie is `Secure` when the request is HTTPS.
 
-In the Supabase dashboard, enable **Allow anonymous sign-ins** under Auth settings. Anonymous sign-ins use the authenticated Postgres role, so review the RLS policies before enabling the feature. Supabase recommends CAPTCHA protection for public anonymous sign-in endpoints; configure CAPTCHA if this app will be exposed publicly. The session cookie is encrypted with `CONNECTOR_CREDENTIAL_ENCRYPTION_KEY`; that key must remain backend-only. Clearing browser cookies or switching browser profiles creates a different integration identity and will not recover the previous anonymous identity.
+The account UI does not gate local workflow creation, execution, local agent work, local JSON persistence, or local files. Cloud account pages and Google Drive operations require a verified email account. Email verification is controlled by Supabase Auth settings.
+
+In Supabase Dashboard:
+
+1. Enable the **Email** provider for password sign-in.
+2. Set the project Site URL to the actual browser origin, such as `http://localhost:3456` for this Compose app, and allow the FlowPack login and reset destinations under Auth URL Configuration.
+3. Choose whether new email accounts require verification. If enabled, configure the confirmation email to return to FlowPack with `token_hash` and `type=signup` so the backend can verify the link without exposing a session token to the page.
+4. Configure the recovery email to return to `/reset-password` with `token_hash` and `type=recovery`. The recovery redirect must be on the Supabase redirect allow-list.
+
+Example custom email-template link destinations are `/login?verified=1&token_hash={{ .TokenHash }}&type=signup` for signup confirmation and `/reset-password?token_hash={{ .TokenHash }}&type=recovery` for recovery. Use the Supabase template variables and verify the generated links in the project’s email templates before testing.
+
+The existing anonymous integration path remains available for legacy browser identities when anonymous sign-ins are enabled. Registered account sessions take precedence for Google operations. FlowPack never silently transfers an anonymous identity’s Google connection to a registered account. A legacy anonymous connection may need to be reconnected while signed in; its database row is not deleted by account sign-out. Anonymous sign-ins are not required for registered account use. If the public legacy anonymous path remains enabled, configure CAPTCHA before exposing it publicly.
+
+`CONNECTOR_CREDENTIAL_ENCRYPTION_KEY` encrypts Google credentials and backend session cookies. Keep the existing key backend-only. Do not replace it while encrypted Google rows may exist; records encrypted with a different key cannot be decrypted by the new key.
 
 ## Apply the schema
 
 Before applying this migration to a non-empty project, inspect its existing tables and policies for name conflicts. The migration creates tables and does not drop or reset data. Apply `supabase/migrations/001_initial_schema.sql` in the Supabase SQL Editor or through your normal reviewed migration workflow. Do not run it against production without reviewing the SQL first.
+
+For a read-only final inspection of all ten tables, columns, constraints, RLS policies, indexes, triggers, functions, and role privileges, run [`SUPABASE_FINAL_VERIFICATION.sql`](SUPABASE_FINAL_VERIFICATION.sql) in the SQL Editor. It contains only catalog `SELECT` queries and does not rerun or modify migrations.
 
 Verify that these eight tables exist in the `public` schema:
 
@@ -51,9 +66,9 @@ It reports configuration, endpoint connectivity, and whether the `profiles` tabl
 
 ## Authentication and ownership tests
 
-Google integration endpoints use the backend-managed session cookie. The backend decrypts the cookie, verifies its access token with Supabase Auth, refreshes it server-side when needed, and takes the integration owner ID from the verified user; request bodies cannot choose an owner. The browser never receives the Supabase access or refresh token. Local JSON-backed workflow and execution routes continue to work without Supabase Auth. The current app does not expose the optional `/api/persistence/*` cloud persistence foundation in its main local workflow flow.
+Google integration endpoints prefer the verified registered account cookie and fall back to the separate legacy integration cookie only when no account cookie is present. OAuth state and encrypted credentials use the verified user ID; request bodies cannot choose an owner. Local JSON-backed workflow and execution routes continue to work without Supabase Auth. The optional `/api/persistence/*` cloud persistence endpoints remain explicitly authenticated and are not the local workflow source of truth.
 
-Use two separate browser profiles to create distinct anonymous integration identities. Connect different Google accounts and confirm each profile sees only its own connection. Automated local tests use mocked auth and do not prove hosted anonymous sign-in, OAuth, or RLS behavior.
+Use two registered test accounts in separate browser profiles. Confirm each profile sees only its own Google connection and that sign-out clears cookies without deleting saved Google connection rows. Automated tests use mocked Supabase/Auth/Google responses and do not prove hosted email delivery, live Google OAuth, or live RLS behavior.
 
 ## Local-first behavior and privacy
 

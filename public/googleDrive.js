@@ -78,6 +78,10 @@
     };
   }
 
+  function isAuthIssue(error) {
+    return error?.statusCode === 401 || error?.code === 'ANONYMOUS_AUTH_UNAVAILABLE' || error?.code === 'ACCOUNT_REQUIRED';
+  }
+
   function handleOAuthRedirectParams(searchStr, env = {}) {
     const params = new URLSearchParams(searchStr || '');
     const status = params.get('google_status');
@@ -195,9 +199,9 @@
         }
       } catch (err) {
         googleState.loadingStatus = false;
-        googleState.authRequired = err.statusCode === 401;
-        googleState.lastError = err.statusCode === 401
-          ? 'The integration identity expired. Refresh this page and reconnect Google Drive.'
+        googleState.authRequired = isAuthIssue(err);
+        googleState.lastError = googleState.authRequired
+          ? 'Sign in to your FlowPack account to connect Google Drive.'
           : err.message;
         onRender();
       }
@@ -218,7 +222,8 @@
         return res.authorizationUrl;
       } catch (err) {
         googleState.connecting = false;
-        googleState.authRequired = err.statusCode === 401;
+        googleState.authRequired = isAuthIssue(err);
+        if (googleState.authRequired) googleState.lastError = 'Sign in to your FlowPack account to connect Google Drive.';
         googleState.lastError = err.message;
         onRender();
         onToast(err.message);
@@ -245,7 +250,7 @@
         onRender();
       } catch (err) {
         googleState.disconnecting = false;
-        googleState.authRequired = err.statusCode === 401;
+        googleState.authRequired = isAuthIssue(err);
         googleState.lastError = err.message;
         onRender();
         onToast(err.message);
@@ -283,7 +288,7 @@
         onRender();
       } catch (err) {
         googleState.loadingFiles = false;
-        googleState.authRequired = err.statusCode === 401;
+        googleState.authRequired = isAuthIssue(err);
         googleState.lastError = err.message;
         onRender();
       }
@@ -361,7 +366,7 @@
         return { ok: true, filename };
       } catch (err) {
         googleState.downloadingFileId = null;
-        googleState.authRequired = err.statusCode === 401;
+        googleState.authRequired = isAuthIssue(err);
         googleState.lastError = err.message;
         onRender();
         onToast(err.message);
@@ -413,6 +418,8 @@
           ${escHtml(googleState.lastError)}
         </div>` : ''}
 
+      ${googleState.authRequired ? '<div class="safety-card" style="margin:12px 0;padding:10px 14px;" role="status">Google Drive uses your FlowPack account. <a href="/account?next=%2F">Sign in or create an account</a>.</div>' : ''}
+
       <div class="card panel-card" style="margin-top:12px;">
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -438,7 +445,7 @@
           </div>
         </div>
 
-        <p class="muted-text" style="margin:10px 0 0;">Google connections use a private integration identity for this browser. Your local workflows remain available without Supabase.</p>
+        <p class="muted-text" style="margin:10px 0 0;">Google connections are saved under the verified FlowPack account. Local workflows remain available without an account.</p>
       </div>
 
       ${isConnected ? `

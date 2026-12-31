@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>FlowPack Account</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/account.css">
+</head>
+<body class="account-page">
+  <header class="topbar">
+    <div class="topbar-inner account-topbar">
+      <a class="brand account-brand" href="/" aria-label="FlowPack home">
+        <span class="brand-logo" aria-hidden="true">F</span>
+        <span class="brand-title">FlowPack</span>
+        <span class="brand-badge">Your account</span>
+      </a>
+      <a class="btn btn-outline btn-sm" href="/">Back to local workspace</a>
+    </div>
+  </header>
+
+  <main class="account-shell">
+    <section class="account-intro" aria-labelledby="account-heading">
+      <div class="account-eyebrow"><span class="account-eyebrow-dot"></span> FlowPack Cloud Account</div>
+      <h1 id="account-heading">Your work, connected.</h1>
+      <p>Sign in to manage your account and connect cloud services. Your local workflows remain available without an account.</p>
+      <div class="account-local-note"><span aria-hidden="true">↳</span><span>Local workflows and project files stay on this FlowPack instance.</span></div>
+    </section>
+
+    <section class="account-card card" aria-live="polite">
+      <div id="account-message" class="account-message" role="status" hidden></div>
+
+      <section class="account-view" data-view="login" hidden>
+        <div class="account-card-heading"><span class="account-step">WELCOME BACK</span><h2>Sign in</h2><p>Use the email and password for your FlowPack account.</p></div>
+        <form id="login-form" novalidate>
+          <label class="account-label" for="login-email">Email address</label>
+          <input class="account-input" id="login-email" name="email" type="email" autocomplete="email" required>
+          <label class="account-label" for="login-password">Password</label>
+          <div class="password-wrap"><input class="account-input" id="login-password" name="password" type="password" autocomplete="current-password" required><button class="password-toggle" type="button" data-toggle-password="login-password" aria-label="Show password">Show</button></div>
+          <div class="account-form-row"><span class="account-hint">Your secure session stays on this device until you sign out.</span><a href="/forgot-password">Forgot password?</a></div>
+          <button class="btn btn-primary account-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="account-switch">New to FlowPack? <a href="/signup" data-preserve-next>Create an account</a></p>
+      </section>
+
+      <section class="account-view" data-view="signup" hidden>
+        <div class="account-card-heading"><span class="account-step">GET STARTED</span><h2>Create your account</h2><p>Use an email address you can verify.</p></div>
+        <form id="signup-form" novalidate>
+          <label class="account-label" for="signup-name">Name <span class="optional-label">Optional</span></label>
+          <input class="account-input" id="signup-name" name="full_name" type="text" autocomplete="name" maxlength="160">
+          <label class="account-label" for="signup-email">Email address</label>
+          <input class="account-input" id="signup-email" name="email" type="email" autocomplete="email" required>
+          <label class="account-label" for="signup-password">Password</label>
+          <div class="password-wrap"><input class="account-input" id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" required><button class="password-toggle" type="button" data-toggle-password="signup-password" aria-label="Show password">Show</button></div>
+          <p class="account-hint">Use at least 12 characters, including a letter and a number.</p>
+          <button class="btn btn-primary account-submit" type="submit">Create account <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="account-switch">Already have an account? <a href="/login" data-preserve-next>Sign in</a></p>
+      </section>
+
+      <section class="account-view" data-view="forgot" hidden>
+        <div class="account-card-heading"><span class="account-step">ACCOUNT RECOVERY</span><h2>Reset your password</h2><p>We’ll send a recovery link if an account matches your email.</p></div>
+        <form id="recover-form" novalidate>
+          <label class="account-label" for="recover-email">Email address</label>
+          <input class="account-input" id="recover-email" name="email" type="email" autocomplete="email" required>
+          <button class="btn btn-primary account-submit" type="submit">Send recovery link <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="account-switch"><a href="/login" data-preserve-next>Back to sign in</a></p>
+      </section>
+
+      <section class="account-view" data-view="reset" hidden>
+        <div class="account-card-heading"><span class="account-step">SECURE YOUR ACCOUNT</span><h2>Choose a new password</h2><p>Your recovery link is checked before this form is enabled.</p></div>
+        <form id="reset-form" novalidate>
+          <label class="account-label" for="reset-password">New password</label>
+          <div class="password-wrap"><input class="account-input" id="reset-password" name="password" type="password" autocomplete="new-password" minlength="12" required><button class="password-toggle" type="button" data-toggle-password="reset-password" aria-label="Show password">Show</button></div>
+          <p class="account-hint">Use at least 12 characters, including a letter and a number.</p>
+          <button class="btn btn-primary account-submit" type="submit">Update password <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="account-switch"><a href="/login" data-preserve-next>Back to sign in</a></p>
+      </section>
+
+      <section class="account-view" data-view="profile" hidden>
+        <div class="account-card-heading"><span class="account-step">ACCOUNT SETTINGS</span><h2>Your profile</h2><p>Manage the account connected to this FlowPack instance.</p></div>
+        <div class="profile-summary"><div class="profile-avatar" id="profile-avatar">F</div><div><strong id="profile-email"></strong><span id="profile-status"></span><span id="profile-created"></span></div></div>
+        <form id="profile-form" novalidate>
+          <label class="account-label" for="profile-name">Name</label>
+          <input class="account-input" id="profile-name" name="full_name" type="text" autocomplete="name" maxlength="160">
+          <button class="btn btn-primary account-submit" type="submit">Save profile</button>
+        </form>
+        <div class="account-settings-actions"><button class="btn btn-outline account-submit" id="logout-button" type="button">Sign out</button></div>
+        <p class="account-hint">Signing out does not delete local workflows or saved Google connection records.</p>
+      </section>
+
+      <div class="account-loading" id="account-loading" hidden><span class="account-spinner" aria-hidden="true"></span><span>Checking your account…</span></div>
+    </section>
+
+    <footer class="account-footer"><span>FlowPack keeps local work local.</span><a href="/">Return to workspace</a></footer>
+  </main>
+  <script src="/account.js" defer></script>
+</body>
+</html>

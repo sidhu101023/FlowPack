@@ -43,7 +43,7 @@ FlowPack lets users package repeatable folder/file tasks as portable `.flow.json
 - **Sandbox Policy**:
   - Agent paths are constrained to `./sandbox_demo/` or the configured `WORKSPACE_ROOT`; `protected_outside/`, traversal, symlink escapes, drive roots, and paths outside the configured roots are blocked.
 - **Dependency Preparation**:
-  - Supabase client, ownership-aware metadata repositories, authenticated `/api/persistence/*` endpoints, and the eight-table RLS migration are available as an explicit cloud persistence foundation. Existing local JSON storage remains active; cloud persistence is not automatically synchronized. See [Supabase setup](docs/SUPABASE_SETUP.md).
+  - Supabase email/password account registration, sign-in, recovery, profile and sign-out are available at `/account`. Sessions stay in encrypted backend-managed `HttpOnly` cookies. Google Drive uses the verified account identity when signed in; account auth does not gate local workflows. Existing local JSON storage remains active; cloud persistence is not automatically synchronized. See [Supabase setup](docs/SUPABASE_SETUP.md).
   - `pdf-parse`, `mammoth`, `exceljs`, `docx`, and `pdfkit` power local document extraction and real PDF, DOCX, and XLSX output. Document text is bounded before being provided to Gemini and is not sent to Supabase.
   - The frontend is the existing static HTML/CSS/JavaScript application. React and Vite are not configured.
 

@@ -122,7 +122,11 @@ async function main() {
     const routerStatusRes = await request(baseUrl, 'GET', '/api/router/status');
     assert.strictEqual(routerStatusRes.status, 200);
     assert.strictEqual(routerStatusRes.body.ok, true);
-    assert.strictEqual(routerStatusRes.body.models.length, 5);
+    assert.deepStrictEqual(
+      routerStatusRes.body.models.map((model) => model.id).sort(),
+      modelRegistry.getAllModels().map((model) => model.id).sort(),
+      'Router status must expose every configured model without leaking private configuration.'
+    );
     assert.ok(Array.isArray(routerStatusRes.body.decisions) && routerStatusRes.body.decisions.length >= 1, 'Router status must expose recorded routing decisions.');
 
     process.env.PLANNER_MODE = '';

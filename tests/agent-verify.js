@@ -200,7 +200,7 @@ async function main() {
   const workflowPending = await startWorkflowAgentTask({ workflowId: workflow.id, targetPath: workspaceTarget, taskDescription: 'List the files in my selected target.', client: new MockClient([]) });
   let workflowTask = await confirmAgentContext(workflowPending.id, [], new MockClient([callResponse([{ name: 'list_files', args: { path: 'workspace/agent_verify_target', recursive: true } }]), finalResponse('The selected folder is empty.')]), false);
   if (workflowTask.status === 'awaiting_action_plan') workflowTask = await confirmAgentActionPlan(workflowPending.id, true, undefined, false);
-  assert.strictEqual(workflowTask.status, 'completed');
+  assert.strictEqual(workflowTask.status, 'completed', `Workflow execution should finish its verified mock plan: ${JSON.stringify({ status: workflowTask.status, error: workflowTask.error, result: workflowTask.result, results: workflowTask.results, timeline: workflowTask.timeline?.slice(-6) })}`);
   assert.strictEqual(workflowTask.workflowId, workflow.id);
   const initialPrompt = JSON.stringify(workflowTask.contents[0]);
   assert.ok(initialPrompt.includes(workflow.name) && initialPrompt.includes('selected target'), 'Gemini should receive workflow definition and target context.');
